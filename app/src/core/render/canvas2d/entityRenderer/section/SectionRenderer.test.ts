@@ -8,37 +8,88 @@ vi.mock("@/core/Project", () => ({ Project: class {}, service: () => (value: unk
 vi.mock("@/core/render/canvas2d/renderer", () => ({
   Renderer: { FONT_SIZE: 16, NODE_PADDING: 4, NODE_ROUNDED_RADIUS: 12 },
 }));
-vi.mock("@/core/service/Settings", () => ({ Settings: { sectionBigTitleOpacity: 0.5 } }));
+vi.mock("@/core/service/Settings", () => ({
+  Settings: { sectionBigTitleOpacity: 0.5, sectionBackgroundFillMode: "titleOnly", sectionBitTitleRenderType: "cover" },
+}));
+vi.mock("@/utils/font", () => ({}));
+vi.mock("i18next", () => ({ default: { t: () => "添加标题" } }));
 import { SectionRenderer } from "./SectionRenderer";
-import { Settings } from "@/core/service/Settings";
 
 describe("section overview title detail", () => {
-  it("clips the title strip from the full section outline", () => {
+  it("keeps the compact title inside the upper-left corner and gives short and empty titles a minimum width", () => {
+    const camera = { currentScale: 1 };
+    const background = vi.fn();
+    const drawText = vi.fn();
     const ctx = { save: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), restore: vi.fn() };
-    const draw = vi.fn();
+    const section = {
+      text: "short\nsecond line",
+      color: Color.Blue,
+      rectangle: new Rectangle(new Vector(20, 1200), new Vector(600, 300)),
+    } as Section;
+    const originalRectangle = section.rectangle.clone();
+    const viewport = new Rectangle(Vector.getZero(), new Vector(3000, 4000));
     const renderer = new SectionRenderer({
-      camera: { currentScale: 0.1 },
+      camera,
       canvas: { ctx },
-      renderer: { transformWorld2View: (point: Vector) => point },
-      shapeRenderer: { renderRect: draw },
+      renderer: {
+        transformWorld2View: (rectangle: Rectangle) =>
+          new Rectangle(rectangle.location.multiply(camera.currentScale), rectangle.size.multiply(camera.currentScale)),
+      },
+      sectionMethods: { isSectionBigTitleActive: () => false },
+      stageStyleManager: { currentStyle: { Background: Color.White, StageObjectBorder: Color.Black } },
+      shapeRenderer: { renderRect: background },
+      textRenderer: {
+        measureMultiLineTextSize: (title: string, fontSize: number) =>
+          new Vector((title.length * fontSize) / 2, fontSize),
+        renderText: drawText,
+      },
     } as unknown as Project);
-    const previousMode = Settings.sectionBackgroundFillMode;
-    Settings.sectionBackgroundFillMode = "titleOnly";
-    try {
-      renderer.renderBackgroundColor({
-        text: "first line\nsecond line",
-        color: Color.Black,
-        rectangle: new Rectangle(new Vector(10, 20), new Vector(800, 400)),
-      } as Section);
-      expect(ctx.rect).toHaveBeenCalledWith(10, 20, 80, 4);
-      expect(ctx.clip).toHaveBeenCalledOnce();
-      expect(draw.mock.calls[0][0].size).toEqual(new Vector(80, 40));
-      expect(draw.mock.calls[0][4]).toBe(12);
-      expect(ctx.restore).toHaveBeenCalledOnce();
-    } finally {
-      Settings.sectionBackgroundFillMode = previousMode;
+
+    for (const scale of [1, 2, 0.3, 1]) {
+      camera.currentScale = scale;
+      renderer.renderBackgroundColor(section);
+      const title = renderer.renderTitle(section, viewport)!;
+
+      expect(title.size).toEqual(new Vector(152, 24));
+      expect(title.left).toBe(section.rectangle.left * scale + 4);
+      expect(title.top).toBe(section.rectangle.top * scale + 4);
+      expect(drawText.mock.lastCall?.slice(0, 3)).toEqual([
+        "short second line",
+        title.location.add(new Vector(8, 4)),
+        16,
+      ]);
+      expect(ctx.rect).toHaveBeenLastCalledWith(title.left, title.top, title.width, title.height);
+      expect(section.rectangle).toEqual(originalRectangle);
     }
+    expect(background).not.toHaveBeenCalled();
+
+    camera.currentScale = 0.25;
+    expect(renderer.renderTitle(section, viewport)).toBeUndefined();
+    camera.currentScale = 1;
+    section.text = "长标题".repeat(40);
+    expect(renderer.renderTitle(section, viewport)).toBeUndefined();
+    camera.currentScale = 0.05;
+    expect(renderer.renderTitle(section, viewport)).toBeUndefined();
+    expect(drawText).toHaveBeenCalledTimes(4);
+    expect(ctx.clip).toHaveBeenCalledTimes(4);
+    expect(ctx.restore).toHaveBeenCalledTimes(4);
+    section.text = "";
+    expect(renderer.renderTitle(section, viewport)).toBeDefined();
+    expect(drawText).toHaveBeenCalledTimes(4);
+    camera.currentScale = 1;
+
+    section.text = "short";
+    expect(renderer.renderTitle(section, viewport)?.size).toEqual(new Vector(88, 24));
+    section.text = "";
+    expect(renderer.renderTitle(section, viewport)?.size).toEqual(new Vector(88, 24));
+    expect(background.mock.lastCall?.[1]).toEqual(Color.Transparent);
+    expect(drawText.mock.lastCall?.[0]).toBe("添加标题");
+    section.isCollapsed = true;
+    expect(renderer.renderTitle(section, viewport)?.top).toBe(section.rectangle.top + 4);
+    section.isEditingTitle = true;
+    expect(renderer.renderTitle(section, viewport)).toBeUndefined();
   });
+
   it.each([0.1, 0.25, 1, 2])("keeps overview borders visible at scale %s", (scale) => {
     const draw = vi.fn();
     const renderer = new SectionRenderer({
@@ -63,66 +114,21 @@ describe("section overview title detail", () => {
     }
   });
 
-  it("retains selected titles and the background while editing", () => {
-    const draw = vi.fn(),
-      background = vi.fn();
+  it("keeps the overview highlight separate from the title glyphs", () => {
+    const background = vi.fn();
     const renderer = new SectionRenderer({
       camera: { currentScale: 1 },
-      renderer: { transformWorld2View: (point: Vector) => point },
+      renderer: { transformWorld2View: (rectangle: Rectangle) => rectangle },
       sectionMethods: { isSectionBigTitleActive: () => true },
       stageStyleManager: { currentStyle: { Background: Color.Black } },
-      textRenderer: { renderWrappedTextInRectangle: draw },
       shapeRenderer: { renderRect: background },
     } as unknown as Project);
     const section = {
-      text: "section",
       color: Color.Transparent,
       rectangle: new Rectangle(Vector.getZero(), new Vector(80, 40)),
-      isSelected: false,
-      isEditingTitle: false,
+      isEditingTitle: true,
     } as Section;
-    renderer.renderBigCoveredTitle(section);
-    expect(draw.mock.calls[0][3]).toBe(6);
-    section.isSelected = true;
-    section.rectangle.size = new Vector(10, 10);
-    renderer.renderBigCoveredTitle(section);
-    expect(draw.mock.calls[1][3]).toBe(0);
-    section.isEditingTitle = true;
-    renderer.renderBigCoveredTitle(section);
-    expect(draw).toHaveBeenCalledTimes(2);
-    expect(background).toHaveBeenCalledTimes(3);
-  });
-
-  it("places a wrapped top title above the section and sizes its background for all lines", () => {
-    const draw = vi.fn();
-    const background = vi.fn();
-    const measure = vi.fn(() => new Vector(120, 24));
-    const minimumWrapWidth = vi.fn(() => 120);
-    const rectangle = new Rectangle(new Vector(10, 50), new Vector(200, 100));
-    const renderer = new SectionRenderer({
-      camera: { currentScale: 0.2 },
-      renderer: { transformWorld2View: (point: Vector) => point },
-      sectionMethods: { isSectionBigTitleActive: () => true },
-      stageStyleManager: { currentStyle: { Background: Color.Black, StageObjectBorder: Color.White } },
-      textRenderer: {
-        measureMinimumTitleWrapWidth: minimumWrapWidth,
-        measureMultiLineTextSize: measure,
-        renderMultiLineText: draw,
-      },
-      shapeRenderer: { renderRect: background },
-    } as unknown as Project);
-    const section = {
-      text: "完整的分组标题要显示在框的上方",
-      color: Color.Transparent,
-      rectangle,
-      collisionBox: { getRectangle: () => rectangle },
-    } as Section;
-
-    renderer.renderTopTitle(section);
-
-    expect(minimumWrapWidth).toHaveBeenCalledWith(section.text, 12);
-    expect(measure).toHaveBeenCalledWith(section.text, 12, 120, 1);
-    expect(draw).toHaveBeenCalledWith(section.text, new Vector(10, 26), 12, 120, Color.White, 1);
-    expect(background.mock.calls[0][0].height).toBeGreaterThanOrEqual(24);
+    renderer.renderOverviewHighlight(section);
+    expect(background).toHaveBeenCalledWith(section.rectangle, Color.Black.toNewAlpha(0.5), Color.Transparent, 0, 12);
   });
 });

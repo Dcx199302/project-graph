@@ -147,15 +147,28 @@ describe("scaled vector text", () => {
     const rect = new Rectangle(new Vector(20, 20), new Vector(80, 40));
     const title = "分组完整标题用于检查缩小画布时能否通过自动换行显示全部文字";
 
-    renderer.renderWrappedTextInRectangle(title, rect, Color.White, 6);
+    const bounds = renderer.renderWrappedTextInRectangle(title, rect, Color.White, 6);
+    const layout = renderer.fitWrappedTextInRectangle(title, rect, 6)!;
 
     expect(ctx.fillText.mock.calls.length).toBeGreaterThan(1);
+    expect(bounds?.center).toEqual(rect.center);
     expect(ctx.fillText.mock.calls.map(([text]) => text).join("")).toBe(title);
     expect(ctx.fillText.mock.calls[0][0].length).toBeGreaterThanOrEqual(10);
     const [[, firstCenterY]] = ctx.translate.mock.calls;
     const [, lastCenterY] = ctx.translate.mock.lastCall!;
     expect((firstCenterY + lastCenterY) / 2).toBeCloseTo(rect.center.y);
     expect(ctx.scale.mock.calls[0][0] * 100).toBeGreaterThanOrEqual(6);
+    expect(ctx.scale.mock.calls[0][0] * 100).toBeCloseTo(layout.fontSize);
+    expect(renderer.fitWrappedTextInRectangle("分组", rect, 6)?.fontSize).toBeGreaterThan(layout.fontSize);
+  });
+
+  it("reports when a readable overview title cannot fit", () => {
+    const { ctx, renderer } = setup();
+    const rect = new Rectangle(new Vector(20, 20), new Vector(60, 45));
+    const title = "分组完整标题用于检查画布缩小时是否还显示小标题";
+
+    expect(renderer.renderWrappedTextInRectangle(title, rect, Color.White, 16)).toBeUndefined();
+    expect(ctx.fillText).not.toHaveBeenCalled();
   });
 
   it.each(["分组标题", "这行标题恰好十个汉字", "Architecture map", "AI 项目结构梳理测试"])(

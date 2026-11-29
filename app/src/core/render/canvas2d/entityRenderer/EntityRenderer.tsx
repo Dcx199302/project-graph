@@ -26,6 +26,7 @@ import { ExtensionEntityRenderer } from "./ExtensionEntityRenderer";
 export class EntityRenderer {
   private sectionsInStageOrder: Section[] = [];
   private sectionSortedZIndex: Section[] = [];
+  private visibleSectionTitles: { section: Section; rectangle: Rectangle }[] = [];
   public extensionEntityRenderer: ExtensionEntityRenderer;
 
   constructor(private readonly project: Project) {
@@ -65,36 +66,36 @@ export class EntityRenderer {
     this.tickNumber++;
   }
 
-  /**
-   * 统一渲染全部框的大标题
-   */
-  renderAllSectionsBigTitle(viewRectangle: Rectangle) {
-    if (
-      Settings.sectionBitTitleRenderType === "none" ||
-      this.project.camera.currentScale > Settings.sectionBigTitleCameraScaleThreshold
-    ) {
-      return;
-    }
-    // 从最深层的最小框开始渲染
-    // 目前的层级排序是假的，是直接按y轴从上往下判定
-    // 认为最靠上的才是最底下的
+  renderAllSectionTitles(viewRectangle: Rectangle) {
+    const showOverviewHighlight =
+      Settings.sectionBitTitleRenderType === "cover" &&
+      this.project.camera.currentScale <= Settings.sectionBigTitleCameraScaleThreshold;
+    const { w, h } = this.project.renderer;
+    const viewport = new Rectangle(Vector.getZero(), new Vector(w, h));
+    this.visibleSectionTitles = [];
     for (let z = this.sectionSortedZIndex.length - 1; z >= 0; z--) {
       const section = this.sectionSortedZIndex[z];
-      if (this.project.renderer.isOverView(viewRectangle, section)) {
+      if (section.isHiddenBySectionCollapse || this.project.sectionMethods.isEntityHiddenByBigTitleSection(section)) {
         continue;
       }
-      if (section.isHiddenBySectionCollapse) {
-        continue;
+      // 先画子组的标题，父组的半透明遮罩才能逐层压低下层标题的对比度。
+      if (showOverviewHighlight && !this.project.renderer.isOverView(viewRectangle, section)) {
+        this.project.sectionRenderer.renderOverviewHighlight(section);
       }
-      if (this.project.sectionMethods.isEntityHiddenByBigTitleSection(section)) {
-        continue;
-      }
-      if (Settings.sectionBitTitleRenderType === "cover") {
-        this.project.sectionRenderer.renderBigCoveredTitle(section);
-      } else if (Settings.sectionBitTitleRenderType === "top") {
-        this.project.sectionRenderer.renderTopTitle(section);
-      }
+      const rectangle = this.project.sectionRenderer.renderTitle(section, viewport);
+      if (rectangle) this.visibleSectionTitles.push({ section, rectangle });
     }
+  }
+
+  findSectionTitleAt(viewLocation: Vector): Section | undefined {
+    for (let i = this.visibleSectionTitles.length - 1; i >= 0; i--) {
+      const { section, rectangle } = this.visibleSectionTitles[i];
+      if (!section.isEditingTitle && rectangle.isPointIn(viewLocation)) return section;
+    }
+  }
+
+  getSectionTitleBounds(section: Section): Rectangle | undefined {
+    return this.visibleSectionTitles.find((title) => title.section === section)?.rectangle;
   }
 
   /**
@@ -133,7 +134,7 @@ export class EntityRenderer {
       }
       this.renderEntity(entity);
     }
-    // 3 遍历所有section实体，画顶部大文字
+    // 3 遍历所有section实体，画分组边框
     for (const section of this.project.stageManager.getSections()) {
       if (this.project.renderer.isOverView(viewRectangle, section)) {
         continue;

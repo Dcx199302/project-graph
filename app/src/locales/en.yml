@@ -991,39 +991,39 @@ settings:
     title: Is the mouse scroll wheel of MacBook smooth
   sectionBitTitleRenderType:
     options:
-      none: No Rendering (Improve Performance)
-      top: Small text at the top
-      cover: Semi-transparent overlay frame (optimal effect)
-    title: The rendering type of the abbreviated main title in the frame
+      none: Always show the small title
+      top: Show title above the section
+      cover: Center a large title on the highlighted section
+    title: Section overview title style
   sectionBigTitleThresholdRatio:
-    title: Section Big Title Display Threshold
+    title: Section Overview Size Threshold
     description: |
-      When the longest side of the section is less than this ratio of the longest side of the viewport, the big title will be displayed.
+      Section overview mode activates when the longest side of the section is shorter than this fraction of the viewport's longest side.
       Range: 0-1
   sectionBigTitleCameraScaleThreshold:
-    title: Section Big Title Camera Scale Threshold
+    title: Section Overview Zoom Threshold
     description: |
-      When the camera scale is greater than this threshold, the big title will not be displayed.
+      Section overview mode ends when the canvas zoom exceeds this threshold.
       The camera scale needs debugging information to be displayed.
   sectionBigTitleOpacity:
-    title: Section Big Title Opacity
+    title: Section Overview Highlight Opacity
     description: |
-      Control the opacity of the semi-transparent cover big title, range 0-1
+      Controls section overview highlight opacity, from 0 to 1.
   hideSectionContentsWhenBigTitleActive:
-    title: Hide Contents in Big Title Mode
+    title: Hide Contents in Section Overview
     description: |
-      When enabled, once a section enters the big title rendering mode, none of its inner objects are rendered.
+      When enabled, entering section overview mode hides the section's contents.
       This includes inner nodes, images, child sections, pen strokes, and related edges.
       Disabled by default.
   sectionBackgroundFillMode:
     title: Section Background Fill Mode
     description: |
       Control how the section background color is filled
-      Full: Fill the entire section background (default, with opacity and mask order judgment)
-      Title Only: Only fill the top title bar
+      Full: Apply a translucent fill to the entire section
+      Transparent: Keep the section background transparent
     options:
       full: Full Fill
-      titleOnly: Title Only
+      titleOnly: Transparent
   sectionInitBorderStyle:
     title: New Section Border Style
     description: |
@@ -1236,6 +1236,8 @@ settings:
     description: |
       Sets the opacity of the outline for text nodes in edit mode. Lower values are more transparent, higher values are more visible.
 renderer:
+  section:
+    addTitle: Add title
   rectangleSelect:
     intersect: Intersection Select
     contain: Contain Select
@@ -1600,7 +1602,8 @@ keyBinds:
   resetView:
     title: Fit View
     description: |
-      Fit the selection first, then switch between the selection and the full canvas.
+      For selected nodes, switch between the nodes and their immediate graph neighbors and the nearest common group. If there is no common group, use the full canvas.
+      For selected groups, switch between the selection and its parent group. Top-level groups stay in focus.
       With no selection, fit all content with about 15 pixels of padding. Press again to restore the previous position and zoom.
   restoreCameraState:
     title: Restore View State

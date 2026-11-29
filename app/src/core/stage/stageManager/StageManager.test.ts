@@ -59,6 +59,7 @@ import { AutoLayout } from "@/core/service/controlService/autoLayoutEngine/mainT
 import { KeyboardOnlyTreeEngine } from "@/core/service/controlService/keyboardOnlyEngine/keyboardOnlyTreeEngine";
 import { AutoAlign } from "./concreteMethods/StageAutoAlignManager";
 import { EntityRenderer } from "@/core/render/canvas2d/entityRenderer/EntityRenderer";
+import { SectionRenderer } from "@/core/render/canvas2d/entityRenderer/section/SectionRenderer";
 import { TreeImporter } from "@/core/service/dataGenerateService/stageImportEngine/TreeImporter";
 import { ControllerNodeConnectionClass } from "@/core/service/controlService/controller/concrete/ControllerNodeConnection";
 
@@ -1787,14 +1788,18 @@ it("keeps a long root node's entire text as the new group title", () => {
   const group = project.sectionPackManager.packEntityToSection([root, child]);
 
   expect(group?.text).toBe(title);
-  expect(group?.titleBarHeight).toBe(74);
+  expect(group?.collisionBox.shapes.at(-1)?.getRectangle().height).toBeGreaterThan(
+    Section.titleFontSize + 2 * Section.titlePadding.y,
+  );
 });
 
-it.each(["cover", "top"] as const)("redraws %s group titles at the restored position after undo and redo", (mode) => {
+it.each(["cover", "top"] as const)("switches %s titles when they fit and redraws them after undo/redo", (mode) => {
   const previousMode = Settings.sectionBitTitleRenderType;
   const previousThreshold = Settings.sectionBigTitleCameraScaleThreshold;
+  const previousRatio = Settings.sectionBigTitleThresholdRatio;
   Settings.sectionBitTitleRenderType = mode;
   Settings.sectionBigTitleCameraScaleThreshold = 0.45;
+  Settings.sectionBigTitleThresholdRatio = 0.25;
   try {
     const project = createProjectWithHistory();
     const member = new TextNode(project, { text: "成员" });
@@ -1803,39 +1808,139 @@ it.each(["cover", "top"] as const)("redraws %s group titles at the restored posi
     project.stageManager.updateReferences();
     project.historyManager = new HistoryManager(project);
     project.camera = { currentScale: 0.1 } as Project["camera"];
-    project.renderer = { frameIndex: 0, isOverView: () => false } as unknown as Project["renderer"];
-    const drawTitle = vi.fn<(section: Section) => void>();
-    const drawBackground = vi.fn<(section: Section) => void>();
-    project.sectionRenderer = {
-      renderBackgroundColor: drawBackground,
-      renderBigCoveredTitle: drawTitle,
-      renderTopTitle: drawTitle,
-    } as unknown as Project["sectionRenderer"];
+    const viewOrigin = new Vector(600, 400);
+    project.renderer = {
+      frameIndex: 0,
+      w: 1200,
+      h: 800,
+      isOverView: () => false,
+      transformWorld2View: (rectangle: Rectangle) => {
+        const { currentScale } = project.camera;
+        return new Rectangle(
+          rectangle.location.multiply(currentScale).add(viewOrigin),
+          rectangle.size.multiply(currentScale),
+        );
+      },
+    } as unknown as Project["renderer"];
+    project.stageStyleManager = {
+      currentStyle: { Background: Color.White, StageObjectBorder: Color.Black },
+    } as unknown as Project["stageStyleManager"];
+    project.canvas = {
+      ctx: { save: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), restore: vi.fn() },
+    } as unknown as Project["canvas"];
+    project.shapeRenderer = { renderRect: vi.fn() } as unknown as Project["shapeRenderer"];
+    project.textRenderer = {
+      measureMultiLineTextSize: () => new Vector(24, 16),
+      renderText: vi.fn(),
+      renderWrappedTextInRectangle: (_text: string, rectangle: Rectangle, _color: Color, minimum: number) =>
+        rectangle.height * 0.9 >= minimum
+          ? new Rectangle(rectangle.center.subtract(new Vector(16, 8)), new Vector(32, 16))
+          : undefined,
+    } as unknown as Project["textRenderer"];
+    project.sectionRenderer = new SectionRenderer(project);
+    const drawTitle = vi.spyOn(project.sectionRenderer, "renderTitle");
+    const drawBackground = vi.spyOn(project.sectionRenderer, "renderBackgroundColor");
+    const drawHighlight = vi.spyOn(project.sectionRenderer, "renderOverviewHighlight");
     const renderer = new EntityRenderer(project);
     const viewport = new Rectangle(Vector.getZero(), new Vector(1200, 800));
 
-    function expectFrameAt(left: number) {
+    function expectFrameAt(left: number, scale: number, showOverviewTitle: boolean) {
       const [currentGroup] = project.stageManager.getSections();
       expect(currentGroup.rectangle.left).toBe(left);
+      project.camera.currentScale = scale;
+      project.renderer.frameIndex++;
       drawBackground.mockClear();
+      drawHighlight.mockClear();
       drawTitle.mockClear();
       renderer.renderAllSectionsBackground(viewport);
-      renderer.renderAllSectionsBigTitle(viewport);
+      renderer.renderAllSectionTitles(viewport);
       expect(drawBackground.mock.calls.map(([drawn]) => drawn.rectangle.left)).toEqual([left]);
       expect(drawTitle.mock.calls.map(([drawn]) => drawn.rectangle.left)).toEqual([left]);
+      expect(drawHighlight).toHaveBeenCalledTimes(mode === "cover" && scale <= 0.45 ? 1 : 0);
+      const title = drawTitle.mock.results[0].value;
+      const groupView = project.renderer.transformWorld2View(currentGroup.rectangle);
+      if (scale === 0.1) {
+        expect(title).toBeUndefined();
+        expect(renderer.getSectionTitleBounds(currentGroup)).toBeUndefined();
+        return;
+      }
+      expect(title).toBeDefined();
+      if (!title) return;
+      if (!showOverviewTitle) {
+        expect(title.left).toBeCloseTo(groupView.left + Math.min(4, groupView.width / 4));
+        expect(title.top).toBeCloseTo(groupView.top + Math.min(4, groupView.height / 4));
+        expect(title.isAbsoluteIn(groupView)).toBe(true);
+      } else if (mode === "top") {
+        expect(title.bottom).toBeLessThan(groupView.top);
+        expect(title.left).toBeGreaterThanOrEqual(groupView.left);
+        expect(title.right).toBeLessThanOrEqual(groupView.right);
+      } else {
+        expect(title.center.x).toBeCloseTo(groupView.center.x);
+        expect(title.center.y).toBeCloseTo(groupView.center.y);
+      }
+      expect(renderer.findSectionTitleAt(title.center)).toBe(currentGroup);
     }
 
     const originalLeft = group.rectangle.left;
+    expectFrameAt(originalLeft, 0.46, false);
+    expectFrameAt(originalLeft, 0.45, true);
+    expectFrameAt(originalLeft, 0.1, false);
+    expectFrameAt(originalLeft, 0.45, true);
     group.move(new Vector(240, 0));
     project.historyManager.recordStep();
-    expectFrameAt(originalLeft + 240);
+    expectFrameAt(originalLeft + 240, 0.45, true);
     project.historyManager.undo();
-    expectFrameAt(originalLeft);
+    expectFrameAt(originalLeft, 0.45, true);
     project.historyManager.redo();
-    expectFrameAt(originalLeft + 240);
+    expectFrameAt(originalLeft + 240, 0.45, true);
   } finally {
     Settings.sectionBitTitleRenderType = previousMode;
     Settings.sectionBigTitleCameraScaleThreshold = previousThreshold;
+    Settings.sectionBigTitleThresholdRatio = previousRatio;
+  }
+});
+
+it("draws each nested overview title before the enclosing group's translucent highlight", () => {
+  const previousMode = Settings.sectionBitTitleRenderType;
+  const previousThreshold = Settings.sectionBigTitleCameraScaleThreshold;
+  const previousHide = Settings.hideSectionContentsWhenBigTitleActive;
+  Settings.sectionBitTitleRenderType = "cover";
+  Settings.sectionBigTitleCameraScaleThreshold = 0.45;
+  Settings.hideSectionContentsWhenBigTitleActive = false;
+  try {
+    const project = createProjectWithHistory();
+    const leaf = new TextNode(project, { text: "节点" });
+    const inner = new Section(project, { text: "内层", children: [leaf] });
+    const middle = new Section(project, { text: "中层", children: [inner] });
+    const outer = new Section(project, { text: "外层", children: [middle] });
+    project.stage.push(outer, middle, inner, leaf);
+    project.stageManager.updateReferences();
+    project.camera = { currentScale: 0.1 } as Project["camera"];
+    project.renderer = { w: 1200, h: 800, isOverView: () => false } as unknown as Project["renderer"];
+    const draw = vi.fn();
+    project.sectionRenderer = {
+      renderBackgroundColor: vi.fn(),
+      renderOverviewHighlight: (section: Section) => draw("highlight", section.text),
+      renderTitle: (section: Section) => draw("title", section.text),
+    } as unknown as Project["sectionRenderer"];
+
+    const renderer = new EntityRenderer(project);
+    const viewport = new Rectangle(Vector.getZero(), new Vector(1200, 800));
+    renderer.renderAllSectionsBackground(viewport);
+    renderer.renderAllSectionTitles(viewport);
+
+    expect(draw.mock.calls).toEqual([
+      ["highlight", "内层"],
+      ["title", "内层"],
+      ["highlight", "中层"],
+      ["title", "中层"],
+      ["highlight", "外层"],
+      ["title", "外层"],
+    ]);
+  } finally {
+    Settings.sectionBitTitleRenderType = previousMode;
+    Settings.sectionBigTitleCameraScaleThreshold = previousThreshold;
+    Settings.hideSectionContentsWhenBigTitleActive = previousHide;
   }
 });
 

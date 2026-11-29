@@ -487,39 +487,39 @@ settings:
     title: Offset Level Ukuran Otomatis Kamera
     description: Digunakan bersama "Node Baru Mengikuti Zoom Kamera". Nilai positif membuat node baru lebih besar; nilai negatif membuatnya lebih kecil.
   sectionBitTitleRenderType:
-    title: Jenis Render Judul Besar Ringkasan Kotak
+    title: Gaya judul ikhtisar grup
     options:
-      none: Tidak Render (Hemat Performa)
-      top: Teks Kecil Atas
-      cover: Tutupi Kotak dengan Transparan (Efek Terbaik)
+      none: Selalu tampilkan judul kecil
+      top: Tampilkan judul di atas grup
+      cover: Tampilkan judul besar di tengah grup yang disorot
   sectionBigTitleThresholdRatio:
-    title: Ambang Tampilan Judul Besar Ringkasan Kotak
+    title: Ambang Ukuran Ikhtisar Grup
     description: |
-      Saat sisi terpanjang kotak lebih kecil dari rasio ini terhadap sisi terpanjang rentang tampilan, tampilkan judul besar ringkasan
+      Ikhtisar grup aktif saat sisi terpanjang grup lebih pendek dari proporsi ini terhadap sisi terpanjang area tampilan.
   sectionBigTitleCameraScaleThreshold:
-    title: Ambang Zoom Kamera Judul Besar Ringkasan Kotak
+    title: Ambang Zoom Ikhtisar Grup
     description: |
-      Saat rasio zoom kamera lebih besar dari ambang ini, jangan tampilkan judul besar ringkasan
+      Ikhtisar grup berakhir saat zoom kanvas melebihi ambang ini.
       Rasio zoom kamera perlu dibuka di mode debug untuk ditampilkan
   sectionBigTitleOpacity:
-    title: Opasitas Judul Besar Ringkasan Kotak
+    title: Opasitas Sorotan Ikhtisar Grup
     description: |
-      Mengontrol opasitas tutupan judul besar transparan, rentang nilai 0-1
+      Mengontrol opasitas sorotan ikhtisar grup, dari 0 hingga 1.
   hideSectionContentsWhenBigTitleActive:
-    title: Sembunyikan Isi Saat Mode Judul Besar
+    title: Sembunyikan Isi Saat Ikhtisar Grup
     description: |
-      Saat diaktifkan, ketika section masuk ke mode render judul besar, semua objek di dalamnya tidak akan dirender.
+      Saat diaktifkan, mode ikhtisar menyembunyikan isi grup.
       Ini mencakup node internal, gambar, child section, coretan pena, dan garis terkait.
       Dinonaktifkan secara default.
   sectionBackgroundFillMode:
     title: Mode Pengisian Warna Latar Kotak
     description: |
       Mengontrol cara pengisian warna latar kotak section
-      Isi Penuh: Isi seluruh latar kotak (cara default, dengan transparansi dan penentuan urutan mask)
-      Hanya Bilah Judul: Isi hanya bagian bilah judul di atas
+      Isi Penuh: Beri latar semi-transparan pada seluruh grup
+      Transparan: Biarkan latar grup transparan
     options:
       full: Isi Penuh
-      titleOnly: Hanya Bilah Judul
+      titleOnly: Transparan
   sectionInitBorderStyle:
     title: Gaya Batas Section Baru
     description: |
@@ -1310,6 +1310,8 @@ settings:
       Mengatur opasitas garis tepi area interaksi saat node teks memasuki mode edit. Nilai lebih rendah lebih transparan, nilai lebih tinggi lebih terlihat.
 
 renderer:
+  section:
+    addTitle: Tambah judul
   rectangleSelect:
     intersect: Seleksi Tabrakan
     contain: Seleksi Penuh
@@ -1925,7 +1927,8 @@ keyBinds:
   resetView:
     title: Sesuaikan Tampilan
     description: |
-      Sesuaikan tampilan dengan pilihan terlebih dahulu, lalu beralih antara pilihan dan tampilan seluruh kanvas.
+      Untuk node terpilih, beralih antara node beserta induk dan anak langsungnya dan grup terdekat yang menaungi semua pilihan. Jika tidak ada grup bersama, tampilkan seluruh kanvas.
+      Untuk grup terpilih, beralih antara pilihan dan grup induknya. Grup tingkat teratas tetap dalam fokus.
       Tanpa pilihan, tampilkan semua konten dengan jarak sekitar 15 piksel dari tepi kanvas. Tekan lagi untuk memulihkan posisi dan zoom sebelumnya.
   restoreCameraState:
     title: Pulihkan Status Tampilan

@@ -19,6 +19,7 @@ export class Section extends ConnectableEntity {
   public uuid: string;
   _isEditingTitle: boolean = false;
   private _collisionBoxWhenCollapsed: CollisionBox;
+  private titleTopClearance = 0;
   @serializable
   private _collisionBoxNormal: CollisionBox;
 
@@ -37,6 +38,25 @@ export class Section extends ConnectableEntity {
   static readonly contentPadding = 36;
   private static readonly nestedMindMapPadding = [Section.contentPadding, 26, 18];
   static readonly outerMargin = 12;
+  static readonly titleFontSize = 16;
+  static readonly titlePadding = new Vector(8, 4);
+  static readonly titleInset = 4;
+  private static readonly minTitleWidth = 88;
+
+  static getTitleSize(textSize: Vector): Vector {
+    const size = textSize.add(Section.titlePadding.multiply(2));
+    return new Vector(Math.max(size.x, Section.minTitleWidth), size.y);
+  }
+
+  get contentPadding(): number {
+    return this.mindMapBranch
+      ? Section.nestedMindMapPadding[Math.min(this.sectionDepth, Section.nestedMindMapPadding.length - 1)]
+      : Section.contentPadding;
+  }
+
+  get contentTopPadding(): number {
+    return this.contentPadding + this.titleTopClearance;
+  }
 
   protected override get collisionMargin() {
     return Section.outerMargin;
@@ -157,10 +177,9 @@ export class Section extends ConnectableEntity {
   rename(newName: string) {
     this.text = newName;
     this.adjustLocationAndSize();
-  }
-
-  get titleBarHeight(): number {
-    return this.text === "" ? 0 : 50 + (this.text.split("\n").length - 1) * Renderer.FONT_SIZE;
+    for (let parent = this.parentSection; parent; parent = parent.parentSection) {
+      parent.adjustLocationAndSize();
+    }
   }
 
   /**
@@ -173,16 +192,20 @@ export class Section extends ConnectableEntity {
     if (deferredBounds && !deferredBounds.has(this)) deferredBounds.set(this, this.rectangle);
 
     let rectangle: Rectangle;
-    const titleSize = getMultiLineTextSize(this.text, Renderer.FONT_SIZE, 1);
-
-    const titleBarHeight = this.titleBarHeight;
+    const foldedTextSize = getMultiLineTextSize(this.text, Renderer.FONT_SIZE, 1);
+    const titleSize = Section.getTitleSize(
+      getMultiLineTextSize(this.text.trim() ? this.text : "", Section.titleFontSize, 1),
+    );
+    const titleInset = Vector.same(Section.titleInset);
+    const titleOuterSize = titleSize.add(titleInset.multiply(2));
+    this.titleTopClearance = 0;
 
     if (this.children.length === 0) {
       rectangle = new Rectangle(
         this.collisionBox.getRectangle().location,
         new Vector(
-          Math.max(titleSize.x + Renderer.NODE_PADDING * 2, 100),
-          Math.max(titleSize.y + Renderer.NODE_PADDING * 2, 100),
+          Math.max(foldedTextSize.x + Renderer.NODE_PADDING * 2, titleOuterSize.x, 100),
+          Math.max(foldedTextSize.y + Renderer.NODE_PADDING * 2, titleOuterSize.y, 100),
         ),
       );
     } else {
@@ -205,25 +228,28 @@ export class Section extends ConnectableEntity {
           bounds.push(edge.collisionBox.getRectangle());
         }
       }
-      // 调整展开状态
-      const padding = this.mindMapBranch
-        ? Section.nestedMindMapPadding[Math.min(this.sectionDepth, Section.nestedMindMapPadding.length - 1)]
-        : Section.contentPadding;
-      rectangle = Rectangle.getBoundingRectangle(bounds, padding);
-      rectangle.size.x = Math.max(rectangle.size.x, titleSize.x + Renderer.NODE_PADDING * 2);
-      // 留白范围在上面调整
-      rectangle.location = rectangle.location.subtract(new Vector(0, titleBarHeight));
-      rectangle.size = rectangle.size.add(new Vector(0, titleBarHeight));
+      const content = Rectangle.getBoundingRectangle(bounds, this.contentPadding);
+      const titleLeft = content.left + titleInset.x;
+      const titleRight = titleLeft + titleSize.x;
+      let top = content.top;
+      for (const bound of bounds) {
+        if (bound.left < titleRight && bound.right > titleLeft) {
+          top = Math.min(top, bound.top - titleOuterSize.y);
+        }
+      }
+      this.titleTopClearance = content.top - top;
+      rectangle = Rectangle.fromEdges(
+        content.left,
+        top,
+        Math.max(content.right, content.left + titleOuterSize.x),
+        content.bottom,
+      );
     }
 
-    this._collisionBoxNormal.shapes = rectangle.getBoundingLines();
-    // 群友需求：希望分组框扩大交互范围，标题也能拖动
-    if (titleBarHeight > 0) {
-      const newRect = new Rectangle(rectangle.location.clone(), new Vector(rectangle.size.x, titleBarHeight));
-      this._collisionBoxNormal.shapes.push(newRect);
-    }
+    const titleRectangle = new Rectangle(rectangle.location.add(titleInset), titleSize);
+    this._collisionBoxNormal.shapes = [...rectangle.getBoundingLines(), titleRectangle];
     // 调整折叠状态
-    this._collisionBoxWhenCollapsed = this.collapsedCollisionBox(titleSize);
+    this._collisionBoxWhenCollapsed = this.collapsedCollisionBox(foldedTextSize);
   }
   /**
    * 根据自身的折叠状态调整子节点的状态

@@ -514,39 +514,39 @@ settings:
     title: 新建文本節點時，根據視野縮放等級自動設置大小的級別修正偏移
     description: 配合"根據視野自動設置節點大小"使用。正數使新建節點更大，負數使新建節點更小。
   sectionBitTitleRenderType:
-    title: 框的縮略大標題渲染類型
+    title: 分組縮小時的大標題樣式
     options:
-      none: 不渲染（節省性能）
-      top: 頂部小字
-      cover: 半透明覆蓋框體（最佳效果）
+      none: 始終顯示小標題
+      top: 在框上方顯示標題
+      cover: 在半透明框內居中顯示大標題
   sectionBigTitleThresholdRatio:
-    title: 框的縮略大標題顯示閾值
+    title: 分組概覽尺寸閾值
     description: |
-      當框的最長邊小於視野範圍最長邊的此比例時，顯示縮略大標題
+      當框的最長邊小於視野範圍最長邊的此比例時，進入分組概覽模式
   sectionBigTitleCameraScaleThreshold:
-    title: 框的縮略大標題相機縮放閾值
+    title: 分組概覽縮放閾值
     description: |
-      當攝像機縮放比例大於此閾值時，不顯示縮略大標題
+      當畫布縮放比例大於此閾值時，退出分組概覽模式
       攝像機縮放比例需要打開調試信息才能顯示
   sectionBigTitleOpacity:
-    title: 框的縮略大標題透明度
+    title: 分組概覽高亮透明度
     description: |
-      控制半透明覆蓋大標題的透明度，取值範圍0-1
+      控制分組概覽高亮的透明度，取值範圍為 0 到 1
   hideSectionContentsWhenBigTitleActive:
-    title: 大標題形態時隱藏框內物體
+    title: 分組概覽時隱藏組內物體
     description: |
-      開啟後，當分組框進入大標題渲染形態時，不再渲染其內部的任何物體。
+      開啟後，分組進入概覽模式時會隱藏組內物體。
       包括內部節點、圖片、子分組框、塗鴉和相關連線。
       此選項默認關閉。
   sectionBackgroundFillMode:
     title: 框的背景顏色填充方式
     description: |
       控制分組框的背景顏色填充方式
-      完整填充：填充整個框的背景（默認方式，有透明度化和遮罩順序判斷）
-      僅標題條：只填充頂部標題那一小條的部分
+      完整填充：為整個分組填充半透明背景
+      透明背景：讓分組底色保持透明
     options:
       full: 完整填充
-      titleOnly: 僅標題條
+      titleOnly: 透明背景
   sectionInitBorderStyle:
     title: 新建分組框的邊框樣式
     description: |
@@ -1350,6 +1350,8 @@ settings:
       設置文本節點進入編輯狀態時，交互區域邊框的透明度。數值越低越透明，越高越明顯。
 
 renderer:
+  section:
+    addTitle: 添加標題
   rectangleSelect:
     intersect: 碰撞框選
     contain: 完全覆蓋框選
@@ -1644,7 +1646,8 @@ keyBinds:
   resetView:
     title: 適應視野
     description: |
-      有選中內容時，先適應選區，再在選區和全局視野之間切換。
+      選中節點時，在選中節點及其直屬父子節點與最近的共同分組之間切換。沒有共同分組時，切換到全局視野。
+      選中分組時，在所選範圍和上一級分組之間切換。頂層分組保持聚焦。
       沒有選中內容時，適應全部內容並在畫布四周留出約 15 像素，再按一次可恢復適應前的位置和縮放。
   restoreCameraState:
     title: 恢復視野狀態

@@ -18,7 +18,7 @@ import { TextNode, type TextNodeResizeAnchor } from "@/core/stage/stageObject/en
 import { Direction } from "@/types/directions";
 import { resolveFontFamily } from "@/utils/font";
 import type { Color } from "@graphif/data-structures";
-import { colorInvert, Vector } from "@graphif/data-structures";
+import { colorInvert, mixColors, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { toast } from "sonner";
 import {
@@ -369,6 +369,10 @@ export class ControllerUtils {
    * @param clickedLocation
    */
   getClickedStageObject(clickedLocation: Vector) {
+    const clickedTitle = this.project.entityRenderer.findSectionTitleAt(
+      this.project.renderer.transformWorld2View(clickedLocation),
+    );
+    if (clickedTitle) return clickedTitle;
     let clickedStageObject: StageObject | null = this.project.stageManager.findEntityByLocation(clickedLocation);
     // 补充：在大标题覆盖形态下，空白区域也应该稳定命中对应的 Section。
     if (clickedStageObject === null) {
@@ -449,71 +453,157 @@ export class ControllerUtils {
     }
   }
 
+  private getSectionTitleEditorStyle(rectangle: Rectangle, title: string): Partial<CSSStyleDeclaration> {
+    const titleRect = this.viewRectangleToClient(rectangle);
+    const canvasRect = this.project.canvas.element.getBoundingClientRect();
+    const left = Math.max(canvasRect.left, 0) + 8;
+    const top = Math.max(canvasRect.top, 0) + 8;
+    const right = Math.min(canvasRect.right, window.innerWidth) - 8;
+    const bottom = Math.min(canvasRect.bottom, window.innerHeight) - 8;
+    const minWidth = Math.min(88, Math.max(1, right - left));
+    const fontSize = Section.titleFontSize;
+    const minHeight = Math.min(Math.ceil(fontSize * 1.35) + 8, Math.max(1, bottom - top));
+    const initialHeight = Math.min(
+      minHeight + Math.ceil((title.split("\n").length - 1) * fontSize * 1.35),
+      144,
+      Math.max(1, bottom - top),
+    );
+    const x = Math.max(left, Math.min(titleRect.left, right - minWidth));
+    const y = Math.max(top, Math.min(titleRect.top, bottom - initialHeight));
+    const maxWidth = Math.min(360, right - x);
+    const maxHeight = Math.min(144, bottom - y);
+    const { Background, CollideBoxSelected } = this.project.stageStyleManager.currentStyle;
+    const textColor = colorInvert(Background);
+    const focusColor = mixColors(textColor, CollideBoxSelected, 0.5).toNewAlpha(0.55);
+    return {
+      position: "fixed",
+      resize: "none",
+      boxSizing: "border-box",
+      left: `${x}px`,
+      top: `${y}px`,
+      minWidth: `${minWidth}px`,
+      maxWidth: `${Math.max(minWidth, maxWidth)}px`,
+      minHeight: `${minHeight}px`,
+      maxHeight: `${Math.max(minHeight, maxHeight)}px`,
+      fontFamily: resolveFontFamily(),
+      fontSize: `${fontSize}px`,
+      lineHeight: "1.35",
+      textAlign: "left",
+      padding: "4px 8px",
+      overflowY: "auto",
+      overflowWrap: "anywhere",
+      userSelect: "text",
+      border: "0",
+      borderRadius: "8px",
+      backgroundColor: mixColors(Background, textColor, 0.04).toNewAlpha(1).toString(),
+      color: textColor.toString(),
+      outline: "none",
+      boxShadow: `inset 0 0 0 1px ${focusColor.toString()}, 0 3px 12px rgba(0, 0, 0, 0.14)`,
+    };
+  }
+
+  private getOverviewTitleEditor(section: Section, viewRect: Rectangle) {
+    const center = this.project.canvas.viewToClient(viewRect.center);
+    const scale = this.project.canvas.viewToClientScale();
+    const canvas = this.project.canvas.element.getBoundingClientRect();
+    const covered = Math.max(viewRect.width, viewRect.height) >= 20;
+    const color = colorInvert(this.project.sectionRenderer.getTitleBackground(section, covered)).toString();
+    const style: Partial<CSSStyleDeclaration> = {
+      position: "fixed",
+      boxSizing: "border-box",
+      left: `${center.x}px`,
+      top: `${center.y}px`,
+      transform: "translate(-50%, -50%)",
+      fontFamily: resolveFontFamily(),
+      textAlign: "center",
+      padding: "0",
+      margin: "0",
+      border: "0",
+      outline: "none",
+      resize: "none",
+      backgroundColor: "transparent",
+      color,
+      caretColor: color,
+      overflow: "hidden",
+      wordBreak: "break-all",
+    };
+    let fontSize = Section.titleFontSize;
+    const sectionTitleLayout = (element: HTMLTextAreaElement, text: string) => {
+      const { textRenderer } = this.project;
+      // Canvas 会省略结尾的空行，但编辑时需要给该行的光标留出位置。
+      const measuredText = text.endsWith("\n") ? `${text}\u200b` : text;
+      const layout =
+        textRenderer.fitWrappedTextInRectangle(measuredText, viewRect, Section.titleFontSize) ??
+        textRenderer.fitWrappedTextInRectangle(measuredText, viewRect);
+      fontSize = layout?.fontSize ?? fontSize;
+      const width = (layout?.width ?? viewRect.width * 0.9) * scale.x;
+      const explicitLines = text.split("\n").length;
+      const lineCount = Math.max(explicitLines, layout?.lines.length ?? 1);
+      const wraps = lineCount > explicitLines;
+      element.wrap = wraps ? "soft" : "off";
+      element.style.whiteSpace = wraps ? "pre-wrap" : "pre";
+      element.style.width = `${width}px`;
+      element.style.height = "0px";
+
+      // 系统输入控件的字宽和换行可能与 Canvas 不同，按实际尺寸防止光标把前面的文字滚出视野。
+      const measure = (size: number) => {
+        const lineHeight = size * (layout?.lineHeight ?? 1.15) * scale.y;
+        element.style.fontSize = `${size * scale.x}px`;
+        element.style.lineHeight = `${lineHeight}px`;
+        const expectedHeight = Math.ceil(lineCount * lineHeight);
+        const contentHeight = element.scrollHeight;
+        return {
+          height: Math.max(expectedHeight, contentHeight),
+          fits: element.scrollWidth <= Math.ceil(width) && contentHeight <= expectedHeight + 1,
+        };
+      };
+      let measured = measure(fontSize);
+      if (!measured.fits) {
+        let lower = Math.min(1, fontSize);
+        let upper = fontSize;
+        for (let step = 0; step < 10; step++) {
+          const candidate = (lower + upper) / 2;
+          if (measure(candidate).fits) lower = candidate;
+          else upper = candidate;
+        }
+        measured = measure(lower);
+      }
+
+      const { height } = measured;
+      const left = center.x - width / 2;
+      const top = center.y - height / 2;
+      Object.assign(element.style, {
+        height: `${height}px`,
+        clipPath: `inset(${Math.max(0, canvas.top - top)}px ${Math.max(0, left + width - canvas.right)}px ${Math.max(0, top + height - canvas.bottom)}px ${Math.max(0, canvas.left - left)}px)`,
+      });
+      element.scrollLeft = 0;
+      element.scrollTop = 0;
+    };
+    return { style, sectionTitleLayout };
+  }
+
   async editSectionTitle(section: Section) {
     if (section.isEditingTitle) return;
     if (this.project.sectionMethods.isObjectBeLockedBySection(section)) {
       toast.error("无法编辑已锁定的section");
       return;
     }
-    const isOverview = this.project.sectionMethods.isSectionBigTitleActive(section);
     const originalTitle = section.text;
-    const cameraScale = this.project.camera.currentScale;
-    const inputViewLocation = this.project.renderer
-      .transformWorld2View(section.rectangle.location.subtract(new Vector(0, section.text === "" ? 50 : 0)))
-      .add(Vector.same(Renderer.NODE_PADDING).multiply(cameraScale));
-    const clientScale = this.project.canvas.viewToClientScale();
-    const stageStyle = this.project.stageStyleManager.currentStyle;
-    const titleWidth = () =>
-      Math.max(1, section.rectangle.width - Renderer.NODE_PADDING * 2) * cameraScale * clientScale.x;
-    let width = titleWidth();
-    let location = this.project.canvas.viewToClient(inputViewLocation);
-    const style: Partial<CSSStyleDeclaration> = {
-      position: "fixed",
-      resize: "none",
-      boxSizing: "border-box",
-      fontSize: `${Renderer.FONT_SIZE * cameraScale * clientScale.x}px`,
-      lineHeight: "1.2",
-      padding: "0",
-      overflowY: "auto",
-      overflowWrap: "anywhere",
-      maxHeight: "30vh",
-      userSelect: "text",
-      borderRadius: `${Renderer.NODE_ROUNDED_RADIUS * cameraScale * clientScale.x}px`,
-      backgroundColor: "transparent",
-      color: stageStyle.StageObjectBorder.toString(),
-      outline: `solid ${2 * cameraScale * clientScale.x}px ${stageStyle.effects.successShadow.toNewAlpha(0.25).toString()}`,
-      marginTop: `${-8 * cameraScale * clientScale.y}px`,
-    };
-
-    if (isOverview) {
-      const sectionRect = this.viewRectangleToClient(this.project.renderer.transformWorld2View(section.rectangle));
-      const canvasRect = this.project.canvas.element.getBoundingClientRect();
-      const left = Math.max(canvasRect.left, 0) + 8;
-      const top = Math.max(canvasRect.top, 0) + 8;
-      const right = Math.min(canvasRect.right, window.innerWidth) - 8;
-      const bottom = Math.min(canvasRect.bottom, window.innerHeight) - 8;
-      width = Math.min(Math.max(220, sectionRect.width), 360, Math.max(1, right - left));
-      const height = Math.min(Math.max(36, originalTitle.split("\n").length * 20 + 12), 144, Math.max(1, bottom - top));
-      const isTopTitle = Settings.sectionBitTitleRenderType === "top";
-      const x = isTopTitle ? sectionRect.left : sectionRect.center.x - width / 2;
-      const y = isTopTitle ? sectionRect.top - height - 4 : sectionRect.center.y - height / 2;
-      location = new Vector(Math.max(left, Math.min(x, right - width)), Math.max(top, Math.min(y, bottom - height)));
-
-      // 大标题可能远大于画布缩放后的普通文字，编辑框需要使用屏幕像素保持可读。
-      Object.assign(style, {
-        height: `${height}px`,
-        fontSize: "16px",
-        padding: "6px 10px",
-        borderRadius: "6px",
-        backgroundColor: stageStyle.Background.toNewAlpha(1).toString(),
-        color: colorInvert(stageStyle.Background).toString(),
-        outline: "2px solid currentColor",
-        marginTop: "0",
-      });
-    }
-    style.left = `${location.x}px`;
-    style.top = `${location.y}px`;
-    style.width = `${width}px`;
+    const visibleTitle = this.project.entityRenderer.getSectionTitleBounds(section);
+    const sectionView = this.project.renderer.transformWorld2View(section.rectangle);
+    const centered =
+      Settings.sectionBitTitleRenderType === "cover" &&
+      visibleTitle &&
+      visibleTitle.center.distance(sectionView.center) < 0.5;
+    const { style, sectionTitleLayout } = centered
+      ? this.getOverviewTitleEditor(section, sectionView)
+      : {
+          style: this.getSectionTitleEditorStyle(
+            visibleTitle ?? this.project.sectionRenderer.getCompactTitleBounds(section),
+            originalTitle,
+          ),
+          sectionTitleLayout: undefined,
+        };
 
     this.project.controller.isCameraLocked = true;
     this.project.camera.stopImmediately();
@@ -521,17 +611,18 @@ export class ControllerUtils {
     this.project.controller.resetCountdownTimer();
     this.project.loop();
     try {
-      await this.project.inputElement.textarea(
+      const title = await this.project.inputElement.textarea(
         originalTitle,
-        (text, element) => {
-          if (section.text !== text) section.rename(text);
-          if (!isOverview) element.style.width = `${titleWidth()}px`;
+        (text) => {
+          if (!centered && section.text !== text) section.rename(text);
         },
         style,
         true,
         true,
-        { fixedWidth: width, sectionTitle: true },
+        { sectionTitle: true, sectionTitleLayout },
       );
+      // 输入期间保持分组边界稳定，避免标题的编辑位置随分组大小改变。
+      if (centered && section.text !== title) section.rename(title);
     } finally {
       section.isEditingTitle = false;
       this.project.controller.isCameraLocked = false;

@@ -242,10 +242,32 @@ export class TextRenderer {
     return minimumWidth;
   }
 
-  renderWrappedTextInRectangle(text: string, rectangle: Rectangle, color: Color, minimumFontSize = 0): void {
+  renderWrappedTextInRectangle(
+    text: string,
+    rectangle: Rectangle,
+    color: Color,
+    minimumFontSize = 0,
+  ): Rectangle | undefined {
+    if (!text.trim()) return;
+    const layout = this.fitWrappedTextInRectangle(this.prepareText(text), rectangle, minimumFontSize);
+    if (!layout) return;
+    const { fontSize, lineHeight, lines } = layout;
+    const center = rectangle.center;
+    const lineOffset = fontSize * lineHeight;
+    const firstLineY = center.y - ((lines.length - 1) * lineOffset) / 2;
+    let textWidth = 0;
+    for (const [index, line] of lines.entries()) {
+      if (!line) continue;
+      textWidth = Math.max(textWidth, getTextSize(line, fontSize).x);
+      this.drawTextFromCenter(line, new Vector(center.x, firstLineY + index * lineOffset), fontSize, color);
+    }
+    const textSize = new Vector(textWidth, (lines.length - 1) * lineOffset + fontSize);
+    return new Rectangle(center.subtract(textSize.multiply(0.5)), textSize);
+  }
+
+  fitWrappedTextInRectangle(text: string, rectangle: Rectangle, minimumFontSize = 0) {
     if (!text.trim()) return;
 
-    text = this.prepareText(text);
     const width = rectangle.width * 0.9;
     const height = rectangle.height * 0.9;
     if (width <= 0 || height <= 0 || height < minimumFontSize) return;
@@ -279,19 +301,13 @@ export class TextRenderer {
       }
     }
 
-    const center = rectangle.center;
     if (Settings.textIntegerLocationAndSizeRender) {
       size = Math.floor(size);
       if (size === 0 || size < minimumFontSize) return;
       lines = linesAtSize(size);
     }
     if (!lines) return;
-
-    const lineOffset = size * lineHeight;
-    const firstLineY = center.y - ((lines.length - 1) * lineOffset) / 2;
-    for (const [index, line] of lines.entries()) {
-      if (line) this.drawTextFromCenter(line, new Vector(center.x, firstLineY + index * lineOffset), size, color);
-    }
+    return { fontSize: size, lineHeight, width, lines };
   }
 
   private getFontSizeByRectangleSize(

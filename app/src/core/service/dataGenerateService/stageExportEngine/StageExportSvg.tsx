@@ -106,11 +106,14 @@ export class StageExportSvg {
           this.project.stageStyleManager.currentStyle.StageObjectBorder,
           2,
         )}
-        {SvgUtils.textFromLeftTop(
+        {SvgUtils.multiLineTextFromLeftTop(
           section.text,
-          section.rectangle.leftTop,
-          Renderer.FONT_SIZE,
+          section.rectangle.leftTop
+            .add(Section.titlePadding)
+            .add(Vector.same(Section.titleInset - Renderer.NODE_PADDING)),
+          Section.titleFontSize,
           this.project.stageStyleManager.currentStyle.StageObjectBorder,
+          1,
         )}
         {this.dumpEntityDetails(section)}
       </g>

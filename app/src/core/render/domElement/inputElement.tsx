@@ -157,13 +157,15 @@ export class InputElement {
       fixedWidth?: number;
       edgeLabel?: (element: HTMLTextAreaElement, resize: () => void) => void;
       sectionTitle?: boolean;
+      sectionTitleLayout?: (element: HTMLTextAreaElement, text: string) => void;
     } = {},
   ): Promise<string> {
-    const { fixedWidth, edgeLabel, sectionTitle } = options;
+    const { fixedWidth, edgeLabel, sectionTitle, sectionTitleLayout } = options;
     const isNodeEditor = !edgeLabel && !sectionTitle;
     return new Promise((resolve) => {
       const textareaElement = document.createElement("textarea");
       textareaElement.value = defaultValue;
+      if (sectionTitle) textareaElement.rows = 1;
 
       textareaElement.id = "pg-textarea";
       textareaElement.autocomplete = "off"; // 禁止使用自动填充内容，防止影响输入体验
@@ -216,6 +218,10 @@ export class InputElement {
       // fixedWidth 无值 → auto 模式：用镜像 div 测量真实内容宽度并扩展
       const adjustSize = (composingText?: string) => {
         const fullText = textareaElement.value + (composingText ?? "");
+        if (sectionTitleLayout) {
+          sectionTitleLayout(textareaElement, fullText);
+          return;
+        }
         if (fixedWidth === undefined) {
           if (edgeLabel) mirrorDiv.style.fontSize = textareaElement.style.fontSize;
           // auto 模式：宽度随内容扩展，用镜像 div 测量（包含 composing 中的拼音字母）

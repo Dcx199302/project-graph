@@ -13,6 +13,7 @@ vi.mock("@/core/service/Settings", () => ({
 vi.mock("@/core/Project", () => ({ Project: class {}, service: () => (value: unknown) => value }));
 vi.mock("@/core/service/feedbackService/SoundService", () => ({ SoundService: {} }));
 vi.mock("@/core/stage/stageObject/abstract/StageEntity", () => ({ Entity: class {} }));
+vi.mock("@/core/stage/stageObject/entity/Section", () => ({ Section: class {} }));
 vi.mock("@/core/service/feedbackService/effectEngine/concrete/MouseTipFeedbackEffect", () => ({
   MouseTipFeedbackEffect: {},
 }));

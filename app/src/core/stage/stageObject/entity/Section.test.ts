@@ -10,7 +10,10 @@ vi.mock("@/core/stage/stageObject/association/MutiTargetUndirectedEdge", () => (
   MultiTargetUndirectedEdge: class {},
 }));
 vi.mock("@/utils/font", () => ({
-  getMultiLineTextSize: (text: string) => new Vector(50, 24 * text.split("\n").length),
+  getMultiLineTextSize: (text: string, fontSize: number) => {
+    const lines = text.split("\n");
+    return new Vector((Math.max(...lines.map((line) => line.length)) * fontSize) / 2, fontSize * lines.length);
+  },
 }));
 import { Section } from "./Section";
 import { MultiTargetUndirectedEdge } from "../association/MutiTargetUndirectedEdge";
@@ -23,6 +26,36 @@ describe("section enclosure bounds", () => {
     expect(section.rectangle.height).toBe(116);
     section.isCollapsed = true;
     expect(section.rectangle.height).toBe(116);
+  });
+
+  it("keeps the area to the right of a compact title usable after loading and renaming a group", () => {
+    const left = new Rectangle(new Vector(100, 150), Vector.same(40));
+    const right = new Rectangle(new Vector(420, 100), Vector.same(40));
+    const originalChildBounds = [left.clone(), right.clone()];
+    const children = [left, right].map((bounds) => ({ collisionBox: new CollisionBox([bounds]) }));
+    const savedBounds = Rectangle.fromEdges(64, 14, 496, 226);
+    const fullWidthHeader = new Rectangle(savedBounds.location, new Vector(savedBounds.width, 50));
+    const section = new Section({ stageManager: { getAssociations: () => [] } } as never, {
+      text: "标题\n第二行\n第三行",
+      children: children as never,
+      _collisionBoxNormal: new CollisionBox([...savedBounds.getBoundingLines(), fullWidthHeader]),
+    });
+
+    const titleBounds = () => section.collisionBox.shapes.at(-1)!.getRectangle();
+    expect(section.rectangle.top).toBe(right.top - Section.contentPadding);
+    expect(titleBounds().width).toBe(88);
+    expect(section.collisionBox.isContainsPoint(titleBounds().center)).toBe(true);
+    expect(section.collisionBox.isContainsPoint(new Vector(right.center.x, titleBounds().center.y))).toBe(false);
+
+    section.rename("x".repeat(48) + "\n第二行\n第三行");
+    expect(titleBounds().width).toBe(400);
+    expect(titleBounds().bottom).toBe(right.top - Section.titleInset);
+    expect(section.rectangle.top).toBe(right.top - section.contentTopPadding);
+
+    section.rename("");
+    expect(titleBounds().width).toBe(88);
+    expect(section.rectangle.top).toBe(right.top - Section.contentPadding);
+    expect(children.map((child) => child.collisionBox.getRectangle())).toEqual(originalChildBounds);
   });
 
   it.each(["convex", "circle"])("includes internal %s outlines but excludes crossing edges", (renderType) => {

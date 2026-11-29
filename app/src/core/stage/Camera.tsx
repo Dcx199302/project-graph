@@ -1,6 +1,9 @@
 import { Project, service } from "@/core/Project";
 import { easeOutExpo } from "@/core/service/feedbackService/effectEngine/mathTools/easings";
 import { Settings } from "@/core/service/Settings";
+import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
+import type { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
+import { Section } from "@/core/stage/stageObject/entity/Section";
 import { SoundService } from "../service/feedbackService/SoundService";
 import { Direction } from "@/types/directions";
 import { Queue, Vector } from "@graphif/data-structures";
@@ -344,8 +347,33 @@ export class Camera {
     this.setView(this.getRectangleView(viewRectangle));
   }
 
-  private getSelectedBounds(selected = this.project.stageManager.getSelectedEntities()): Rectangle | undefined {
+  private getSelectedBounds(): Rectangle | undefined {
+    const selected = this.project.stageManager.getSelectedEntities();
     if (selected.length) return Rectangle.getBoundingRectangle(selected.map((e) => e.collisionBox.getRectangle()));
+  }
+
+  private getLocalFitView(selected: Entity[]): CameraView {
+    const entities = new Set(selected);
+    for (const entity of selected) {
+      if (!(entity instanceof ConnectableEntity) || entity instanceof Section) continue;
+      const { graphMethods } = this.project;
+      for (const neighbor of [...graphMethods.nodeParentArray(entity), ...graphMethods.nodeChildrenArray(entity)]) {
+        if (!neighbor.isHiddenBySectionCollapse) entities.add(neighbor);
+      }
+    }
+    return this.getRectangleView(
+      Rectangle.getBoundingRectangle([...entities].map((e) => e.collisionBox.getRectangle())),
+    );
+  }
+
+  private getContainingSection(selected: Entity[]): Section | null {
+    let parent = selected[0].parentSection;
+    while (parent) {
+      const section = parent;
+      if (selected.every((entity) => this.project.sectionMethods.isEntityInSection(entity, section))) return section;
+      parent = parent.parentSection;
+    }
+    return null;
   }
 
   private getFullView(margin = Vector.getZero()): CameraView {
@@ -388,13 +416,12 @@ export class Camera {
     if (w <= 0 || h <= 0) return;
 
     const selected = this.project.stageManager.getSelectedEntities();
-    const bounds = this.getSelectedBounds(selected);
-    const getOverview = () => {
+    const getGlobalOverview = () => {
       const clientScale = this.project.canvas.viewToClientScale();
       const margin = new Vector(15 / Camera.validScale(clientScale.x, 1), 15 / Camera.validScale(clientScale.y, 1));
       return this.getFullView(margin);
     };
-    const fitted = bounds ? this.getRectangleView(bounds) : getOverview();
+    const fitted = selected.length ? this.getLocalFitView(selected) : getGlobalOverview();
     const lastFit = this.fitViewState;
     const sameFit =
       lastFit &&
@@ -403,12 +430,21 @@ export class Camera {
       lastFit.selection.size === selected.length &&
       selected.every((entity) => lastFit.selection.get(entity.uuid) === entity.selectionOrder);
     if (sameFit && this.isAtView(fitted)) {
-      if (bounds) {
-        lastFit.overview = getOverview();
-        this.setView(lastFit.overview);
-        this.stopImmediately();
-      } else {
+      if (!selected.length) {
         this.restoreCameraState();
+      } else {
+        const parent = this.getContainingSection(selected);
+        if (parent) {
+          lastFit.overview = this.getRectangleView(parent.rectangle);
+        } else if (!selected.some((entity) => entity instanceof Section)) {
+          lastFit.overview = getGlobalOverview();
+        } else {
+          lastFit.overview = undefined;
+        }
+        if (lastFit.overview) {
+          this.setView(lastFit.overview);
+          this.stopImmediately();
+        }
       }
     } else {
       if (!sameFit || !lastFit.overview || !this.isAtView(lastFit.overview)) {

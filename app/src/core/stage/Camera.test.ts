@@ -18,7 +18,10 @@ vi.mock("../service/feedbackService/SoundService", () => ({
   SoundService: { play: { viewAdjustSoundFile: vi.fn() } },
 }));
 vi.mock("@/core/stage/stageObject/abstract/StageEntity", () => ({ Entity: class {} }));
+vi.mock("@/core/stage/stageObject/entity/Section", () => ({ Section: class {} }));
 import { Camera } from "./Camera";
+import { ConnectableEntity } from "./stageObject/abstract/ConnectableEntity";
+import { Section } from "./stageObject/entity/Section";
 
 describe("fit view", () => {
   it.each([1, 0.5])("keeps 15 px on all sides at UI scale %s and restores the previous view", (uiScale) => {
@@ -112,7 +115,106 @@ describe("fit view", () => {
     camera.toggleFitView();
     expect(camera.location).toEqual(secondBounds.center);
   });
+
+  it("cycles between the selection's immediate graph neighbors and its nearest common section", () => {
+    const outer = section("outer", new Rectangle(new Vector(-50, -100), new Vector(600, 350)));
+    const left = section("left", new Rectangle(new Vector(0, -30), new Vector(220, 180)), outer);
+    const right = section("right", new Rectangle(new Vector(250, -30), new Vector(150, 180)), outer);
+    const parent = node("parent", 10, left);
+    const selected = node("selected", 80, left);
+    const child = node("child", 150, left);
+    const other = node("other", 300, right);
+    const grandchild = node("grandchild", 345, right);
+    const children = new Map([
+      [selected, [child]],
+      [child, [grandchild]],
+    ]);
+    const stageCenter = vi.fn(() => new Vector(1000, 1000));
+    const getSelectedEntities = vi.fn(() => [selected]);
+    const camera = makeCamera(getSelectedEntities, stageCenter, {
+      nodeParentArray: (entity: ConnectableEntity) => (entity === selected ? [parent] : []),
+      nodeChildrenArray: (entity: ConnectableEntity) => children.get(entity) ?? [],
+    });
+    const originalLocation = new Vector(42, 42);
+    camera.location = originalLocation;
+    const localCenter = new Vector(90, 15);
+
+    camera.toggleFitView();
+    expect(camera.location).toEqual(localCenter);
+    camera.toggleFitView();
+    expect(camera.location).toEqual(left.rectangle.center);
+    camera.toggleFitView();
+    expect(camera.location).toEqual(localCenter);
+    camera.restoreCameraState();
+    expect(camera.location).toEqual(originalLocation);
+
+    getSelectedEntities.mockReturnValue([selected, other]);
+    camera.toggleFitView();
+    expect(camera.location).toEqual(new Vector(165, 15));
+    camera.toggleFitView();
+    expect(camera.location).toEqual(outer.rectangle.center);
+    expect(stageCenter).not.toHaveBeenCalled();
+  });
+
+  it("cycles from a selected section to its parent and keeps a root section in focus", () => {
+    const root = section("root", new Rectangle(new Vector(0, 0), new Vector(600, 300)));
+    const child = section("child", new Rectangle(new Vector(30, 30), new Vector(100, 80)), root);
+    const getSelectedEntities = vi.fn(() => [child]);
+    const stageCenter = vi.fn(() => new Vector(1000, 1000));
+    const camera = makeCamera(getSelectedEntities, stageCenter);
+
+    camera.toggleFitView();
+    expect(camera.location).toEqual(child.rectangle.center);
+    camera.toggleFitView();
+    expect(camera.location).toEqual(root.rectangle.center);
+    camera.toggleFitView();
+    expect(camera.location).toEqual(child.rectangle.center);
+
+    getSelectedEntities.mockReturnValue([root]);
+    camera.toggleFitView();
+    camera.toggleFitView();
+    expect(camera.location).toEqual(root.rectangle.center);
+    expect(stageCenter).not.toHaveBeenCalled();
+  });
 });
+
+function section(uuid: string, rectangle: Rectangle, parentSection: Section | null = null): Section {
+  return Object.assign(Object.create(Section.prototype), {
+    uuid,
+    rectangle,
+    parentSection,
+    collisionBox: { getRectangle: () => rectangle },
+  });
+}
+
+function node(uuid: string, x: number, parentSection: Section): ConnectableEntity {
+  return Object.assign(Object.create(ConnectableEntity.prototype), {
+    uuid,
+    parentSection,
+    collisionBox: { getRectangle: () => new Rectangle(new Vector(x, 0), new Vector(20, 30)) },
+  });
+}
+
+function makeCamera(
+  getSelectedEntities: Project["stageManager"]["getSelectedEntities"],
+  getCenter: () => Vector,
+  graphMethods?: Pick<Project["graphMethods"], "nodeParentArray" | "nodeChildrenArray">,
+) {
+  return new Camera({
+    renderer: { w: 800, h: 400 },
+    canvas: { viewToClientScale: () => Vector.same(1) },
+    stageManager: { getCenter, getSize: () => new Vector(1540, 740), getSelectedEntities },
+    sectionMethods: {
+      isEntityInSection(entity: ConnectableEntity, section: Section) {
+        for (let parent = entity.parentSection; parent; parent = parent.parentSection) {
+          if (parent === section) return true;
+        }
+        return false;
+      },
+    },
+    graphMethods,
+  } as unknown as Project);
+}
 
 describe("camera after direct gestures", () => {
   it("stops sustained keyboard zoom out at 1% and allows zoom in past 300%", () => {

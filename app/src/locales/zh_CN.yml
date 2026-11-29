@@ -514,39 +514,39 @@ settings:
     title: 新建文本节点时，根据视野缩放等级自动设置大小的级别修正偏移
     description: 配合"根据视野自动设置节点大小"使用。正数使新建节点更大，负数使新建节点更小。
   sectionBitTitleRenderType:
-    title: 框的缩略大标题渲染类型
+    title: 分组缩小时的大标题样式
     options:
-      none: 不渲染（节省性能）
-      top: 顶部小字
-      cover: 半透明覆盖框体（最佳效果）
+      none: 始终显示小标题
+      top: 在框上方显示标题
+      cover: 在半透明框内居中显示大标题
   sectionBigTitleThresholdRatio:
-    title: 框的缩略大标题显示阈值
+    title: 分组概览尺寸阈值
     description: |
-      当框的最长边小于视野范围最长边的此比例时，显示缩略大标题
+      当框的最长边小于视野范围最长边的此比例时，进入分组概览模式
   sectionBigTitleCameraScaleThreshold:
-    title: 框的缩略大标题相机缩放阈值
+    title: 分组概览缩放阈值
     description: |
-      当摄像机缩放比例大于此阈值时，不显示缩略大标题
+      当画布缩放比例大于此阈值时，退出分组概览模式
       摄像机缩放比例需要打开调试信息才能显示
   sectionBigTitleOpacity:
-    title: 框的缩略大标题透明度
+    title: 分组概览高亮透明度
     description: |
-      控制半透明覆盖大标题的透明度，取值范围0-1
+      控制分组概览高亮的透明度，取值范围为 0 到 1
   hideSectionContentsWhenBigTitleActive:
-    title: 大标题形态时隐藏框内物体
+    title: 分组概览时隐藏组内物体
     description: |
-      开启后，当分组框进入大标题渲染形态时，不再渲染其内部的任何物体。
+      开启后，分组进入概览模式时会隐藏组内物体。
       包括内部节点、图片、子分组框、涂鸦和相关连线。
       此选项默认关闭。
   sectionBackgroundFillMode:
     title: 框的背景颜色填充方式
     description: |
       控制分组框的背景颜色填充方式
-      完整填充：填充整个框的背景（默认方式，有透明度化和遮罩顺序判断）
-      仅标题条：只填充顶部标题那一小条的部分
+      完整填充：为整个分组填充半透明背景
+      透明背景：让分组底色保持透明
     options:
       full: 完整填充
-      titleOnly: 仅标题条
+      titleOnly: 透明背景
   sectionInitBorderStyle:
     title: 新建分组框的边框样式
     description: |
@@ -1350,6 +1350,8 @@ settings:
       设置文本节点进入编辑状态时，交互区域边框的透明度。数值越低越透明，越高越明显。
 
 renderer:
+  section:
+    addTitle: 添加标题
   rectangleSelect:
     intersect: 碰撞框选
     contain: 完全覆盖框选
@@ -1644,7 +1646,8 @@ keyBinds:
   resetView:
     title: 适应视野
     description: |
-      有选中内容时，先适应选区，再在选区和全局视野之间切换。
+      选中节点时，在选中节点及其直属父子节点与最近的共同分组之间切换。没有共同分组时，切换到全局视野。
+      选中分组时，在所选范围和上一级分组之间切换。顶层分组保持聚焦。
       没有选中内容时，适应全部内容并在画布四周留出约 15 像素，再按一次可恢复适应前的位置和缩放。
   restoreCameraState:
     title: 恢复视野状态

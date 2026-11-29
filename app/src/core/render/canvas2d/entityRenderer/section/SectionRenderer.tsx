@@ -2,27 +2,126 @@ import { Project, service } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
 import { Settings } from "@/core/service/Settings";
 import { Section } from "@/core/stage/stageObject/entity/Section";
+import { replaceTextWhenProtect } from "@/utils/font";
 import { Color, colorInvert, mixColors, Vector } from "@graphif/data-structures";
 import { CubicBezierCurve, Rectangle } from "@graphif/shapes";
+import i18next from "i18next";
 
 @service("sectionRenderer")
 export class SectionRenderer {
   constructor(private readonly project: Project) {}
 
-  private renderTitle(section: Section) {
-    if (section.isEditingTitle) return;
-    this.project.textRenderer.renderMultiLineText(
-      section.text,
-      this.project.renderer.transformWorld2View(section.rectangle.location.add(Vector.same(Renderer.NODE_PADDING))),
-      Renderer.FONT_SIZE * this.project.camera.currentScale,
-      Infinity,
-      this.titleColor(section),
-      1,
-    );
+  private titleText(section: Section) {
+    if (section.text.trim()) return section.text.trim().replace(/[\r\n]+/g, " ");
+    return Settings.protectingPrivacy
+      ? "+"
+      : i18next.t("section.addTitle", { ns: "renderer", defaultValue: "添加标题" });
   }
 
-  private titleColor(section: Section): Color {
-    return colorInvert(section.color.a === 1 ? section.color : this.project.stageStyleManager.currentStyle.Background);
+  getCompactTitleBounds(section: Section): Rectangle {
+    return this.getTitleLayout(section, this.project.renderer.transformWorld2View(section.rectangle), false).bounds;
+  }
+
+  getTitleBackground(section: Section, covered: boolean): Color {
+    const { Background } = this.project.stageStyleManager.currentStyle;
+    const fillSection = Settings.sectionBackgroundFillMode === "full";
+    const tint = section.isCollapsed ? section.color.a : fillSection ? Math.min(section.color.a, 0.5) : 0;
+    const background = mixColors(Background, section.color, tint);
+    if (!covered) return background;
+    const highlight = section.color.a === 0 ? Background : section.color;
+    return mixColors(background, highlight, Settings.sectionBigTitleOpacity);
+  }
+
+  private getTitleLayout(section: Section, viewRect: Rectangle, aboveSection: boolean) {
+    const inset = Math.max(Section.titleInset, this.project.camera.currentScale + 2);
+    const insetX = Math.min(inset, viewRect.width / 4);
+    const insetY = aboveSection ? 0 : Math.min(inset, viewRect.height / 4);
+    const width = viewRect.width - 2 * insetX;
+    const height = aboveSection ? Infinity : viewRect.height - 2 * insetY;
+    const padding = new Vector(
+      Math.min(Section.titlePadding.x, width / 8),
+      Math.min(Section.titlePadding.y, height / 8),
+    );
+    const title = this.titleText(section);
+    const text = Settings.protectingPrivacy ? replaceTextWhenProtect(title) : title;
+    const textSize = this.project.textRenderer.measureMultiLineTextSize(text, Section.titleFontSize, Infinity, 1);
+    const fits = textSize.x + 2 * padding.x <= width && textSize.y + 2 * padding.y <= height;
+    const size = new Vector(
+      Math.min(width, Section.getTitleSize(textSize).x),
+      Math.min(height, textSize.y + 2 * padding.y),
+    );
+    const location = viewRect.location.add(new Vector(insetX, aboveSection ? -size.y - 2 : insetY));
+    return {
+      bounds: new Rectangle(location, size),
+      title,
+      textLocation: location.add(padding),
+      textSize,
+      fits,
+    };
+  }
+
+  renderTitle(section: Section, viewport: Rectangle): Rectangle | undefined {
+    if (section.isEditingTitle) return;
+    const hasTitle = section.text.trim().length > 0;
+    const { Background, StageObjectBorder } = this.project.stageStyleManager.currentStyle;
+    const viewRect = this.project.renderer.transformWorld2View(section.rectangle);
+    if (viewRect.width <= 0 || viewRect.height <= 0) return;
+
+    const overviewMode =
+      hasTitle && this.project.sectionMethods.isSectionBigTitleActive(section)
+        ? Settings.sectionBitTitleRenderType
+        : "none";
+    const maxSide = Math.max(viewRect.width, viewRect.height);
+    const background = this.getTitleBackground(section, overviewMode === "cover" && maxSide >= 20);
+    if (overviewMode === "cover" && viewport.isCollideWith(viewRect)) {
+      const bounds = this.project.textRenderer.renderWrappedTextInRectangle(
+        section.text,
+        viewRect,
+        colorInvert(background),
+        Section.titleFontSize,
+      );
+      if (bounds && viewport.isCollideWith(bounds)) return bounds;
+    }
+
+    let aboveSection = overviewMode === "top" && maxSide >= 20;
+    let layout = this.getTitleLayout(section, viewRect, aboveSection);
+    if (
+      aboveSection &&
+      (!layout.fits || !viewport.isCollideWith(new Rectangle(layout.textLocation, layout.textSize)))
+    ) {
+      aboveSection = false;
+      layout = this.getTitleLayout(section, viewRect, false);
+    }
+    const { bounds, title, textLocation, fits } = layout;
+    if ((hasTitle && !fits) || !viewport.isCollideWith(bounds)) return;
+
+    if (aboveSection || !hasTitle) {
+      this.project.shapeRenderer.renderRect(
+        bounds,
+        Color.Transparent,
+        aboveSection ? StageObjectBorder : StageObjectBorder.toNewAlpha(0.45),
+        1,
+        4,
+      );
+    }
+    if (!fits) return bounds;
+
+    const ctx = this.project.canvas.ctx;
+    ctx.save();
+    try {
+      ctx.beginPath();
+      ctx.rect(bounds.left, bounds.top, bounds.width, bounds.height);
+      ctx.clip();
+      this.project.textRenderer.renderText(
+        title,
+        textLocation,
+        Section.titleFontSize,
+        colorInvert(aboveSection ? Background : background).toNewAlpha(hasTitle ? 1 : 0.7),
+      );
+    } finally {
+      ctx.restore();
+    }
+    return bounds;
   }
 
   /** 画折叠状态 */
@@ -50,7 +149,6 @@ export class SectionRenderer {
       Math.max(section.parentSection ? 0 : 1, 2 * this.project.camera.currentScale),
       Renderer.NODE_ROUNDED_RADIUS + 4 * this.project.camera.currentScale,
     );
-    this.renderTitle(section);
     // 选中时渲染展开尺寸的虚线框
     if (section.isSelected) {
       const normalRect = section["_collisionBoxNormal"].getRectangle();
@@ -103,157 +201,33 @@ export class SectionRenderer {
         Renderer.NODE_ROUNDED_RADIUS,
       );
     }
-
-    if (!isBigTitleActive) this.renderTitle(section);
   }
 
   renderBackgroundColor(section: Section) {
-    if (Settings.sectionBackgroundFillMode === "titleOnly") {
-      // 只填充顶部标题条（不透明），标题为空时跳过
-      if (section.text === "") return;
-      const color = section.color.clone();
-      const titleHeight = section.text.split("\n").length * Renderer.FONT_SIZE;
-      const titleBarHeight = (titleHeight + Renderer.NODE_PADDING * 2) * this.project.camera.currentScale;
-      const viewRect = new Rectangle(
-        this.project.renderer.transformWorld2View(section.rectangle.location),
-        section.rectangle.size.multiply(this.project.camera.currentScale),
-      );
-      // 从完整外框裁出标题条，避免窄色条的圆角被高度压小后突出外框。
-      const ctx = this.project.canvas.ctx;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(viewRect.location.x, viewRect.location.y, viewRect.size.x, Math.min(titleBarHeight, viewRect.size.y));
-      ctx.clip();
-      this.project.shapeRenderer.renderRect(viewRect, color, Color.Transparent, 0, Renderer.NODE_ROUNDED_RADIUS);
-      ctx.restore();
-    } else {
-      // 完整填充（默认方式，有透明度化和遮罩顺序判断）
-      const color = section.color.clone();
-      color.a = Math.min(color.a, 0.5);
-      this.project.shapeRenderer.renderRect(
-        new Rectangle(
-          this.project.renderer.transformWorld2View(section.rectangle.location),
-          section.rectangle.size.multiply(this.project.camera.currentScale),
-        ),
-        color,
-        Color.Transparent,
-        0,
-        Renderer.NODE_ROUNDED_RADIUS,
-      );
-    }
-  }
-
-  /**
-   * 渲染覆盖了的大标题
-   * @param section
-   * @returns
-   */
-  renderBigCoveredTitle(section: Section) {
-    if (!this.project.sectionMethods.isSectionBigTitleActive(section)) {
-      return;
-    }
-    // === 优化性能
-    const sectionViewSize = section.rectangle.size.multiply(this.project.camera.currentScale);
-    if (Math.max(sectionViewSize.x, sectionViewSize.y) < 20 && !section.isSelected && !section.isEditingTitle) return;
-    // ===
-    const bgColor =
-      section.color.a === 0
-        ? this.project.stageStyleManager.currentStyle.Background.toNewAlpha(Settings.sectionBigTitleOpacity)
-        : section.color.toNewAlpha(Settings.sectionBigTitleOpacity);
-    const viewRect = new Rectangle(
-      this.project.renderer.transformWorld2View(section.rectangle.location),
-      section.rectangle.size.multiply(this.project.camera.currentScale),
-    );
-
-    // 边框由 renderNoCollapse 绘制，避免重复叠加。
-    this.project.shapeRenderer.renderRect(viewRect, bgColor, Color.Transparent, 0, Renderer.NODE_ROUNDED_RADIUS);
-    if (section.isEditingTitle) return;
-
-    // 缩放过小了，显示巨大化文字
-    this.project.textRenderer.renderWrappedTextInRectangle(
-      section.text,
-      viewRect,
-      this.titleColor(section),
-      section.isSelected ? 0 : 6,
-    );
-  }
-
-  /**
-   * 渲染框的标题，以Figma白板的方式
-   * @param section
-   * @returns
-   */
-  renderTopTitle(section: Section) {
-    if (
-      !this.project.sectionMethods.isSectionBigTitleActive(section) ||
-      section.isEditingTitle ||
-      !section.text.trim()
-    ) {
-      return;
-    }
-    // === 优化性能
-    const sectionViewSize = section.rectangle.size.multiply(this.project.camera.currentScale);
-    if (Math.max(sectionViewSize.x, sectionViewSize.y) < 20) return;
-    // ===
-    const preferredFontSize = 20 * (0.5 * this.project.camera.currentScale + 0.5);
-    const fontSize = Settings.textIntegerLocationAndSizeRender ? Math.round(preferredFontSize) : preferredFontSize;
-    const leftTopLocation = section.collisionBox.getRectangle().leftTop;
-    const leftTopViewLocation = this.project.renderer.transformWorld2View(leftTopLocation);
-    const availableWidth = Math.max(
-      this.project.textRenderer.measureMinimumTitleWrapWidth(section.text, fontSize),
-      sectionViewSize.x - 4,
-    );
-    const wrapWidth = Settings.textIntegerLocationAndSizeRender ? Math.ceil(availableWidth) : availableWidth;
-    const textSize = this.project.textRenderer.measureMultiLineTextSize(section.text, fontSize, wrapWidth, 1);
-    const leftTopFontViewLocation = leftTopViewLocation.subtract(new Vector(0, textSize.y));
-    const bgColor =
-      section.color.a === 0
-        ? this.project.stageStyleManager.currentStyle.Background.toNewAlpha(Settings.sectionBigTitleOpacity)
-        : section.color.toNewAlpha(Settings.sectionBigTitleOpacity);
-
+    if (Settings.sectionBackgroundFillMode !== "full") return;
+    const color = section.color.toNewAlpha(Math.min(section.color.a, 0.5));
     this.project.shapeRenderer.renderRect(
-      new Rectangle(leftTopFontViewLocation, textSize).expandFromCenter(2),
-      bgColor,
-      this.project.stageStyleManager.currentStyle.StageObjectBorder,
-      2 * this.project.camera.currentScale,
-      2,
-    );
-
-    this.project.textRenderer.renderMultiLineText(
-      section.text,
-      leftTopFontViewLocation,
-      fontSize,
-      wrapWidth,
-      this.titleColor(section),
-      1,
+      this.project.renderer.transformWorld2View(section.rectangle),
+      color,
+      Color.Transparent,
+      0,
+      Renderer.NODE_ROUNDED_RADIUS,
     );
   }
 
-  // private getFontSizeBySectionSize(section: Section): Vector {
-  //   // 使用getTextSize获取准确的文本尺寸
-  //   const baseFontSize = 100;
-  //   const measuredSize = getTextSize(section.text, baseFontSize);
-  //   const ratio = measuredSize.x / measuredSize.y;
-  //   const sectionRatio = section.rectangle.size.x / section.rectangle.size.y;
-
-  //   // 计算最大可用字体高度
-  //   let fontHeight;
-  //   const paddingRatio = 0.9; // 增加边距比例，确保文字不会贴边
-  //   if (sectionRatio < ratio) {
-  //     // 宽度受限
-  //     fontHeight = (section.rectangle.size.x / ratio) * paddingRatio;
-  //   } else {
-  //     // 高度受限
-  //     fontHeight = section.rectangle.size.y * paddingRatio;
-  //   }
-
-  //   // 确保字体大小合理
-  //   const minFontSize = 8;
-  //   const maxFontSize = Math.max(section.rectangle.size.x, section.rectangle.size.y) * 0.8; // 限制最大字体
-  //   fontHeight = Math.max(minFontSize, Math.min(fontHeight, maxFontSize));
-
-  //   return new Vector(ratio * fontHeight, fontHeight);
-  // }
+  renderOverviewHighlight(section: Section) {
+    if (!this.project.sectionMethods.isSectionBigTitleActive(section)) return;
+    const viewRect = this.project.renderer.transformWorld2View(section.rectangle);
+    if (Math.max(viewRect.width, viewRect.height) < 20 && !section.isSelected && !section.isEditingTitle) return;
+    const color = section.color.a === 0 ? this.project.stageStyleManager.currentStyle.Background : section.color;
+    this.project.shapeRenderer.renderRect(
+      viewRect,
+      color.toNewAlpha(Settings.sectionBigTitleOpacity),
+      Color.Transparent,
+      0,
+      Renderer.NODE_ROUNDED_RADIUS,
+    );
+  }
 
   render(section: Section): void {
     if (section.isHiddenBySectionCollapse) {

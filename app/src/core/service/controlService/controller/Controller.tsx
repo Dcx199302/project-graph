@@ -185,8 +185,19 @@ export class Controller {
       },
       middleClick: (event) => !event.ctrlKey && this.camera.toggleMouseDragMode(),
       doubleClick: (event) => {
-        if (event.button === 1 || this.pointerController === this.camera) this.camera.mouseDoubleClick(event);
-        else if (!this.pointerController) this.dispatch((c) => c.mouseDoubleClick(event));
+        if (event.button === 1 || this.pointerController === this.camera) {
+          this.camera.mouseDoubleClick(event);
+          return;
+        }
+        if (this.pointerController) return;
+        if (event.button === 0 && this.sectionEdit.shouldHandleInteraction && !this.camera.isPreGrabbingWhenSpace) {
+          const section = project.entityRenderer.findSectionTitleAt(new Vector(event.clientX, event.clientY));
+          if (section) {
+            void project.controllerUtils.editSectionTitle(section);
+            return;
+          }
+        }
+        this.dispatch((c) => c.mouseDoubleClick(event));
       },
       wheel: (event) => {
         this.mousewheel(event);

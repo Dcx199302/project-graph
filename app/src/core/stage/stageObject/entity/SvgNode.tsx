@@ -37,9 +37,10 @@ export class SvgNode extends ConnectableEntity implements ResizeAble {
       collisionBox = new CollisionBox([new Rectangle(Vector.getZero(), Vector.getZero())]),
       scale = 1,
       color = Color.Transparent,
+      diagramLayout = undefined as ConnectableEntity["diagramLayout"],
     },
   ) {
-    super();
+    super(diagramLayout);
     this.uuid = uuid;
     this.details = details;
     this.scale = scale;

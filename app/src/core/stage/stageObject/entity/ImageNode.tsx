@@ -17,6 +17,7 @@ type ImageNodeOptions = {
   attachmentId?: string;
   scale?: number;
   isBackground?: boolean;
+  diagramLayout?: ConnectableEntity["diagramLayout"];
 };
 
 /**
@@ -66,11 +67,12 @@ export class ImageNode extends ConnectableEntity implements ResizeAble {
       attachmentId = "",
       scale = 1,
       isBackground = false,
+      diagramLayout,
     }: ImageNodeOptions,
     public unknown = false,
     public onReady?: () => void,
   ) {
-    super();
+    super(diagramLayout);
     this.uuid = uuid;
     this.collisionBox = collisionBox;
     this.details = details;

@@ -49,16 +49,18 @@ export class ExtensionEntity extends ConnectableEntity {
       extensionId = "",
       typeName = "",
       customData = {},
+      diagramLayout,
       collisionBox = new CollisionBox([new Rectangle(Vector.getZero(), new Vector(100, 80))]),
     }: {
       uuid?: string;
       extensionId?: string;
       typeName?: string;
       customData?: any;
+      diagramLayout?: ConnectableEntity["diagramLayout"];
       collisionBox?: CollisionBox;
     } = {},
   ) {
-    super();
+    super(diagramLayout);
     this.uuid = uuid;
     this.extensionId = extensionId;
     this.typeName = typeName;

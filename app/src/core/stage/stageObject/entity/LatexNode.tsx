@@ -75,6 +75,7 @@ export class LatexNode extends ConnectableEntity {
       collisionBox = new CollisionBox([new Rectangle(Vector.getZero(), Vector.getZero())]),
       color = Color.Transparent.clone(),
       fontScaleLevel = 0,
+      diagramLayout,
     }: {
       uuid?: string;
       details?: any;
@@ -82,9 +83,10 @@ export class LatexNode extends ConnectableEntity {
       collisionBox?: CollisionBox;
       color?: Color;
       fontScaleLevel?: number;
+      diagramLayout?: ConnectableEntity["diagramLayout"];
     },
   ) {
-    super();
+    super(diagramLayout);
     this.uuid = uuid;
     this.latexSource = latexSource;
     this.details = details;

@@ -2,6 +2,7 @@ import { Project, service } from "@/core/Project";
 import type { ConnectableAssociation } from "@/core/stage/stageObject/abstract/Association";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Edge, type PreservedGraphLayout } from "@/core/stage/stageObject/association/Edge";
+import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { toast } from "sonner";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Section } from "@/core/stage/stageObject/entity/Section";
@@ -126,7 +127,20 @@ export class KeyboardOnlyTreeEngine {
   ): "right" | "left" | "down" | "up" {
     const explicit = this.preDirectionCacheMap.get(node.uuid);
     if (explicit) return explicit;
-    if (layout === "dag" || layout === "fishbone") return "right";
+    if (layout === "dag") return "right";
+    if (layout === "fishbone") {
+      if (node.diagramLayout === "fishbone") {
+        const branch = this.project.graphMethods
+          .getOutgoingEdges(node)
+          .find((edge) => edge instanceof LineEdge && edge.fishboneDirection !== undefined);
+        if (branch instanceof LineEdge) {
+          if (branch.fishboneDirection === Direction.Up) return "up";
+          if (branch.fishboneDirection === Direction.Down) return "down";
+          if (branch.fishboneDirection === Direction.Left) return "left";
+        }
+      }
+      return "right";
+    }
     const incomingEdges = this.project.graphMethods.getIncomingEdges(node);
     if (incomingEdges.length === 0) {
       return "right";
@@ -626,6 +640,12 @@ export class KeyboardOnlyTreeEngine {
         this.project.camera.bombMove(newNode.collisionBox.getRectangle().center, 5);
         break;
       case "resetToTree":
+        if (layout === "fishbone") {
+          const center = newNode.collisionBox.getRectangle().center;
+          if (!this.project.renderer.getCoverWorldRectangle().isPointIn(center))
+            this.project.camera.bombMove(center, 5);
+          break;
+        }
         // 重置视野，使视野覆盖当前树形结构的外接矩形
         if (rootNodeParents.length === 1) {
           const rootNodeParent = rootNodeParents[0];
@@ -744,6 +764,12 @@ export class KeyboardOnlyTreeEngine {
         this.project.camera.bombMove(newNode.collisionBox.getRectangle().center, 5);
         break;
       case "resetToTree": {
+        if (layout === "fishbone") {
+          const center = newNode.collisionBox.getRectangle().center;
+          if (!this.project.renderer.getCoverWorldRectangle().isPointIn(center))
+            this.project.camera.bombMove(center, 5);
+          break;
+        }
         // 重置视野，使视野覆盖当前树形结构的外接矩形
         const roots = this.project.graphMethods.getRoots(currentSelectNode, true);
         const allNodes =

@@ -168,9 +168,11 @@ export abstract class Entity extends StageObject {
       return;
     }
 
+    const moved = Entity.collisionPasses.get(this.project)?.moved;
+    if (moved && this.project.autoLayout?.handleDiagramCollision?.(this, other, selfRectangle, moved)) return;
     const moveDelta = Entity.getCollisionPushDelta(selfRectangle, otherRectangle);
     // 分组框会在子节点移动后重算大小，可能与已经推开的节点再次重叠。
-    Entity.collisionPasses.get(this.project)?.moved.add(other);
+    moved?.add(other);
     other.move(moveDelta);
   }
 

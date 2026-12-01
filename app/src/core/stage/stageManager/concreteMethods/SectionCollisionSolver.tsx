@@ -84,6 +84,10 @@ export class SectionCollisionSolver {
 
       const siblingRect = sibling.collisionBox.getRectangle();
       if (!grownRect.isCollideWith(siblingRect)) continue;
+      if (
+        this.project.autoLayout?.handleDiagramCollision?.(grownSection, sibling, grownRect, new Set(protectedEntities))
+      )
+        continue;
 
       const delta = Entity.getCollisionPushDelta(grownRect, siblingRect);
 

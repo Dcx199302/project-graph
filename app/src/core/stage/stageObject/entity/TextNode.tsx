@@ -112,6 +112,7 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
       fontFamily = "",
       fontWeight = "",
       borderStyle = "solid" as "solid" | "dashed" | "none",
+      diagramLayout,
     }: {
       uuid?: string;
       text?: string;
@@ -123,10 +124,11 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
       fontFamily?: string;
       fontWeight?: string;
       borderStyle?: "solid" | "dashed" | "none";
+      diagramLayout?: ConnectableEntity["diagramLayout"];
     },
     public unknown = false,
   ) {
-    super();
+    super(diagramLayout);
     this.uuid = uuid;
     this.text = text;
     this.details = details;

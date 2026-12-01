@@ -20,6 +20,7 @@ type MediaNodeOptions = {
   attachmentId?: string;
   mediaKind?: MediaKind;
   title?: string;
+  diagramLayout?: ConnectableEntity["diagramLayout"];
 };
 
 @passExtraAtArg1
@@ -62,11 +63,12 @@ export class MediaNode extends ConnectableEntity implements ResizeAble {
       attachmentId = "",
       mediaKind = "video" as MediaKind,
       title = "",
+      diagramLayout,
     }: MediaNodeOptions,
     public unknown = false,
     public onReady?: () => void,
   ) {
-    super();
+    super(diagramLayout);
     this.uuid = uuid;
     this.collisionBox = collisionBox;
     this.details = details;

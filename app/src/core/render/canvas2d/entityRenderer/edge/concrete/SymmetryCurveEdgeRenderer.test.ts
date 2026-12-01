@@ -98,3 +98,37 @@ describe("curve hover highlight", () => {
     expect(draw.mock.calls[1][2]).toBe(4);
   });
 });
+
+it.each(["default", "hollow-triangle", "filled-diamond"])(
+  "keeps the shaft moving toward the target on a short %s edge",
+  (arrowType) => {
+    const draw = vi.fn();
+    const drawArrow = vi.fn();
+    const edge = { uuid: "short", arrowType, lineType: "solid" } as LineEdge;
+    const project = {
+      camera: { currentScale: 0.08 },
+      mouseInteraction: { hoverEdges: [] },
+      controller: { cutting: { warningAssociations: [] } },
+      worldRenderUtils: { renderSymmetryCurve: draw },
+      edgeRenderer: { renderArrowByType: drawArrow },
+    } as unknown as Project;
+    const renderer = new SymmetryCurveEdgeRenderer(project) as unknown as {
+      renderArrowCurve(curve: SymmetryCurve, color: Color, width: number, edge: LineEdge): void;
+    };
+    const end = new Vector(30, 0);
+    renderer.renderArrowCurve(
+      new SymmetryCurve(Vector.getZero(), new Vector(1, 0), end, new Vector(-1, 0)),
+      Color.White,
+      8,
+      edge,
+    );
+
+    const curve: SymmetryCurve = draw.mock.calls[0][0];
+    const { start, ctrlPt1, ctrlPt2, end: clippedEnd } = curve.bezier;
+    expect(start.x).toBeLessThan(ctrlPt1.x);
+    expect(ctrlPt1.x).toBeLessThanOrEqual(ctrlPt2.x);
+    expect(ctrlPt2.x).toBeLessThan(clippedEnd.x);
+    expect(clippedEnd.x - start.x).toBeGreaterThanOrEqual(15 - 1e-9);
+    expect(drawArrow.mock.calls[0][0]).toEqual(end);
+  },
+);

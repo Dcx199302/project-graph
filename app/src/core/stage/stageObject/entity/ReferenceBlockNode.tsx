@@ -56,10 +56,11 @@ export class ReferenceBlockNode extends ConnectableEntity implements ResizeAble 
       scale = 1,
       attachmentId = "",
       details = [],
+      diagramLayout = undefined as ConnectableEntity["diagramLayout"],
     },
     public unknown = false,
   ) {
-    super();
+    super(diagramLayout);
     this.uuid = uuid;
     this.collisionBox = collisionBox;
     this.fileName = fileName;

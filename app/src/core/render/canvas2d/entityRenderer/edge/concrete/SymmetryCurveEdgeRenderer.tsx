@@ -5,7 +5,7 @@ import { Effect } from "@/core/service/feedbackService/effectEngine/effectObject
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { Color, ProgressNumber, Vector } from "@graphif/data-structures";
-import { CubicBezierCurve, Line, SymmetryCurve } from "@graphif/shapes";
+import { Line, SymmetryCurve } from "@graphif/shapes";
 // import { ConnectPoint } from "@/core/stage/stageObject/entity/ConnectPoint";
 import { Project, service } from "@/core/Project";
 import { EdgeRendererClass } from "@/core/render/canvas2d/entityRenderer/edge/EdgeRendererClass";
@@ -14,8 +14,23 @@ import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { ConnectPoint } from "@/core/stage/stageObject/entity/ConnectPoint";
 import { Section } from "@/core/stage/stageObject/entity/Section";
-import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
+
+function trimCurveForArrow(curve: SymmetryCurve, width: number, arrowType: string): number {
+  const isDiamond = arrowType === "hollow-diamond" || arrowType === "filled-diamond";
+  const isTriangle = arrowType === "hollow-triangle" || arrowType === "filled-triangle";
+  const decorationLength = isDiamond ? 2.4 : isTriangle ? 1.8 : 1;
+  // 很短的辐条也要给线身留出空间，箭头不能越过连线中点。
+  const size = Math.min(8 * width, curve.start.distance(curve.end) / (2 * decorationLength));
+  if (isDiamond) {
+    curve.start = curve.start.add(curve.startDirection.multiply(size * decorationLength));
+  } else {
+    curve.end = curve.end.add(curve.endDirection.multiply(size * (isTriangle ? decorationLength : 0.5)));
+  }
+  const trimmed = new SymmetryCurve(curve.start, curve.startDirection, curve.end, curve.endDirection);
+  curve.bending = Math.min(curve.bending, trimmed.bending);
+  return size;
+}
 
 /**
  * 贝塞尔曲线
@@ -91,67 +106,7 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
   }
 
   public renderNormalState(edge: LineEdge): void {
-    const { line, sourceRate, targetRate } = edge.bodyLineGeometry;
-    const { start, end } = line;
-
-    // 计算连线方向
-    const lineDirection = end.subtract(start).normalize();
-
-    let startDirection: Vector;
-    let endDirection: Vector;
-
-    if (edge.source instanceof ConnectPoint) {
-      const byRate = Edge.getNormalVectorByRate(sourceRate);
-      if (byRate !== null) {
-        startDirection = byRate;
-      } else {
-        const center = edge.source.geometryCenter;
-        const radial = start.subtract(center);
-        startDirection = radial.magnitude() === 0 ? lineDirection : radial.normalize();
-      }
-    } else {
-      const fromRate = Edge.getNormalVectorByRate(sourceRate);
-      if (fromRate !== null) {
-        startDirection = fromRate;
-      } else {
-        // Center rate or image node interior: use intersection point's rect-edge normal,
-        // falling back to line direction for interior image positions.
-        const sourceRect = edge.source.collisionBox.getRectangle();
-        const isSourceExactPosition =
-          (edge.source instanceof ImageNode || edge.source.constructor.name === "ReferenceBlockNode") &&
-          start.x !== sourceRect.left &&
-          start.x !== sourceRect.right &&
-          start.y !== sourceRect.top &&
-          start.y !== sourceRect.bottom;
-        startDirection = isSourceExactPosition ? lineDirection : sourceRect.getNormalVectorAt(start);
-      }
-    }
-
-    if (edge.target instanceof ConnectPoint) {
-      const byRate = Edge.getNormalVectorByRate(targetRate);
-      if (byRate !== null) {
-        endDirection = byRate;
-      } else {
-        const center = edge.target.geometryCenter;
-        const radial = end.subtract(center);
-        endDirection = radial.magnitude() === 0 ? lineDirection.multiply(-1) : radial.normalize();
-      }
-    } else {
-      const toRate = Edge.getNormalVectorByRate(targetRate);
-      if (toRate !== null) {
-        endDirection = toRate;
-      } else {
-        const targetRect = edge.target.collisionBox.getRectangle();
-        const isTargetExactPosition =
-          (edge.target instanceof ImageNode || edge.target.constructor.name === "ReferenceBlockNode") &&
-          end.x !== targetRect.left &&
-          end.x !== targetRect.right &&
-          end.y !== targetRect.top &&
-          end.y !== targetRect.bottom;
-        endDirection = isTargetExactPosition ? lineDirection.multiply(-1) : targetRect.getNormalVectorAt(end);
-      }
-    }
-
+    const curve = edge.getNormalCurve();
     let edgeWidth = 2;
     if (Settings.enableAutoEdgeWidth && edge.target instanceof Section && edge.source instanceof Section) {
       const rect1 = edge.source.collisionBox.getRectangle();
@@ -164,9 +119,6 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
       edgeWidth = edge.source.getBorderWidth();
     }
 
-    const curve = new SymmetryCurve(start, startDirection, end, endDirection);
-
-    // 曲线模式先不屏蔽箭头，有点不美观，空出来一段距离
     this.renderArrowCurve(
       curve,
       edge.color.equals(Color.Transparent) ? this.project.stageStyleManager.currentStyle.StageObjectBorder : edge.color,
@@ -259,51 +211,7 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
       ? this.project.stageStyleManager.currentStyle.StageObjectBorder
       : edge.color;
 
-    const { line, sourceRate, targetRate } = edge.bodyLineGeometry;
-    const { start, end } = line;
-
-    // 计算连线方向
-    const lineDirection = end.subtract(start).normalize();
-
-    let startDirection: Vector;
-    let endDirection: Vector;
-
-    if (edge.source instanceof ConnectPoint) {
-      startDirection = Vector.getZero();
-    } else {
-      const fromRate = Edge.getNormalVectorByRate(sourceRate);
-      if (fromRate !== null) {
-        startDirection = fromRate;
-      } else {
-        const sourceRect = edge.source.collisionBox.getRectangle();
-        const isSourceExactPosition =
-          (edge.source instanceof ImageNode || edge.source.constructor.name === "ReferenceBlockNode") &&
-          start.x !== sourceRect.left &&
-          start.x !== sourceRect.right &&
-          start.y !== sourceRect.top &&
-          start.y !== sourceRect.bottom;
-        startDirection = isSourceExactPosition ? lineDirection : sourceRect.getNormalVectorAt(start);
-      }
-    }
-
-    if (edge.target instanceof ConnectPoint) {
-      endDirection = Vector.getZero();
-    } else {
-      const toRate = Edge.getNormalVectorByRate(targetRate);
-      if (toRate !== null) {
-        endDirection = toRate;
-      } else {
-        const targetRect = edge.target.collisionBox.getRectangle();
-        const isTargetExactPosition =
-          (edge.target instanceof ImageNode || edge.target.constructor.name === "ReferenceBlockNode") &&
-          end.x !== targetRect.left &&
-          end.x !== targetRect.right &&
-          end.y !== targetRect.top &&
-          end.y !== targetRect.bottom;
-        endDirection = isTargetExactPosition ? lineDirection.multiply(-1) : targetRect.getNormalVectorAt(end);
-      }
-    }
-
+    const curve = edge.getNormalCurve();
     let svgEdgeWidth = 2;
     if (Settings.enableAutoEdgeWidth && edge.target instanceof Section && edge.source instanceof Section) {
       const rect1 = edge.source.collisionBox.getRectangle();
@@ -316,22 +224,10 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
       svgEdgeWidth = edge.source.getBorderWidth();
     }
 
-    const curve = new SymmetryCurve(start, startDirection, end, endDirection);
-
+    const arrowTip = curve.end;
+    const arrowSize = this.shouldRenderTargetArrow(edge) ? trimCurveForArrow(curve, svgEdgeWidth, "default") : 0;
     const bezier = curve.bezier;
-
-    // 箭头大小与线宽对应（和 renderArrowCurve 保持一致）
-    const arrowSize = 8 * svgEdgeWidth;
-    // curve.endDirection 是从节点指向曲线的方向（外侧方向）
-    const curveEndDirection = curve.endDirection.normalize();
-    // 箭头尖端精确落在节点边缘
-    const arrowTip = end.clone();
-    // 曲线终点应该在箭头尾部
-    // 箭头尾部距离箭头尖端是 arrowSize/2，方向是外侧方向
-    const adjustedEnd = arrowTip.add(curveEndDirection.multiply(arrowSize / 2));
-
-    const adjustedBezier = new CubicBezierCurve(bezier.start, bezier.ctrlPt1, bezier.ctrlPt2, adjustedEnd);
-    const lineBody = SvgUtils.bezierCurve(adjustedBezier, edgeColor, 2);
+    const lineBody = SvgUtils.bezierCurve(bezier, edgeColor, 2);
 
     if (edge.text.trim() !== "") {
       const midPoint = bezier.getPointByT(0.5);
@@ -345,9 +241,15 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
     }
 
     // 加箭头（箭头尖端在 arrowTip，方向指向节点）
-    const arrowHead = this.shouldRenderTargetArrow(edge)
-      ? this.project.edgeRenderer.generateArrowHeadSvg(arrowTip, curveEndDirection.multiply(-1), arrowSize, edgeColor)
-      : null;
+    const arrowHead =
+      arrowSize > 0
+        ? this.project.edgeRenderer.generateArrowHeadSvg(
+            arrowTip,
+            curve.endDirection.multiply(-1),
+            arrowSize,
+            edgeColor,
+          )
+        : null;
     return (
       <>
         {lineBody}
@@ -446,31 +348,8 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
     const end = curve.end.clone();
     const start = curve.start.clone();
     const startDirection = curve.startDirection.clone(); // source 端离开节点的方向
-    const size = 8 * width; // 箭头大小
-
-    // ── target 端偏移 ──
-    // curve.endDirection 是从节点指向曲线外侧（离开节点）的方向。
-    // subtract(endDirection * offset)：offset < 0 → 往外走，offset > 0 → 往内走
     const arrowType = edge?.arrowType || "default";
-    let curveEndOffset: number;
-    if (arrowType === "hollow-triangle" || arrowType === "filled-triangle") {
-      const triSize = size * 1.8;
-      curveEndOffset = -triSize; // 往外走，让曲线终点停在三角形底边处
-    } else if (arrowType === "hollow-diamond" || arrowType === "filled-diamond") {
-      curveEndOffset = 0; // 菱形在 source 端，target 端无装饰，直接连到节点边缘
-    } else {
-      curveEndOffset = size / -2; // default（燕尾）：往外推 size/2
-    }
-    curve.end = curve.end.subtract(curve.endDirection.multiply(curveEndOffset));
-
-    // ── source 端偏移（仅菱形需要）──
-    // 菱形的 tip（外侧尖端）在节点边缘外面 ds*2 处（ds = size*1.5）
-    // 曲线起点需要延伸到 tip 处，与 renderDiamondAtSource 中的 ds 保持一致
-    const ds = size * 1.2; // 与 renderDiamondAtSource 中的 ds 一致
-    if (arrowType === "hollow-diamond" || arrowType === "filled-diamond") {
-      // 曲线起点从节点边缘往外推到菱形 tip 处（ds*2）
-      curve.start = curve.start.add(curve.startDirection.multiply(ds * 2));
-    }
+    const size = !edge || this.shouldRenderTargetArrow(edge) ? trimCurveForArrow(curve, width, arrowType) : 0;
     // 绘制碰撞箱
     // const segment = 40;
     // let lastPoint = curve.start;
@@ -516,7 +395,7 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
       this.project.worldRenderUtils.renderSymmetryCurve(curve, color, width * this.project.camera.currentScale);
     }
     // 画箭头
-    if (!edge || this.shouldRenderTargetArrow(edge)) {
+    if (size > 0) {
       this.project.edgeRenderer.renderArrowByType(
         end,
         start, // source 节点边缘坐标，菱形从此处往外绘制

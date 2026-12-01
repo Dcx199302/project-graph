@@ -82,6 +82,8 @@ canvasToolbar:
   layoutError:
     notTree: 請選擇一棵有唯一根節點、每個子節點只有一個父節點的樹
     changed: 佈局期間選區或圖形已變化，請重新應用佈局
+    noWeightedTree: 請選擇一個有下游節點的起點，或多個有向連線相連的節點
+    noFishbone: 請選擇一個有子節點的根節點，或多個通過連線相連的節點
   actions:
     createTextNodeFromCameraLocation: 居中新建
     createTextNodeFromMouseLocation: 指針新建
@@ -103,6 +105,8 @@ canvasToolbar:
     layoutToTightSquareDeep: 遞歸方陣
     dagGraphAdjust: DAG 佈局
     packEntityToSection: 分組
+    weightedTreeLayout: 權重佈局
+    fishboneLayout: 魚骨圖
     textNodeToSection: 轉分組框
     unpackEntityFromSection: 解包
     folderSection: 摺疊/展開

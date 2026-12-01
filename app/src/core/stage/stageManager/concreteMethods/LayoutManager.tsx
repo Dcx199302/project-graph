@@ -1,7 +1,9 @@
 import { Project, service } from "@/core/Project";
+import { computeWeightedTreeLayout } from "@/core/service/controlService/autoLayoutEngine/weightedTreeLayout";
 import { getLayoutItem, getLayoutScope } from "@/core/stage/stageManager/basicMethods/sectionLayout";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
+import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { LatexNode } from "@/core/stage/stageObject/entity/LatexNode";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { Settings } from "@/core/service/Settings";
@@ -10,6 +12,8 @@ import { Rectangle } from "@graphif/shapes";
 import { Section } from "../../stageObject/entity/Section";
 
 const nodeSpacingStep = 1.12;
+const weightedLayoutPrecision = 1e-6;
+const weightedLayoutGroupReferenceSize = Vector.same(160);
 
 function updateSectionBounds(sections: Set<Section>) {
   for (const section of [...sections].sort((a, b) => b.sectionDepth - a.sectionDepth)) {
@@ -52,7 +56,164 @@ export class LayoutManager {
     const section = selected.length === 1 && selected[0] instanceof Section ? selected[0] : undefined;
     const entities = section?.children.filter((node) => node instanceof ConnectableEntity) ?? selected;
     const scope = section ?? getLayoutScope(entities);
-    return { nodes: getMovableLayoutItems(entities, scope), scope };
+    const focus = !section && selected.length === 1 ? selected[0] : undefined;
+    return { nodes: getMovableLayoutItems(entities, scope), scope, focus, selected, section };
+  }
+
+  layoutSelectedFishbone(): boolean {
+    const { nodes, focus } = this.getSelectedGraphItems();
+    if (!nodes.length) return false;
+    const entities = focus ? this.project.graphMethods.getSuccessorSet(focus, true, true) : nodes;
+    return this.project.autoLayout.applyFishbone(entities, focus);
+  }
+
+  isSelectedFishbone(): boolean {
+    const { nodes } = this.getSelectedGraphItems();
+    return nodes.length > 0 && nodes.every((node) => this.project.autoLayout.isInFishboneDiagram(node));
+  }
+
+  layoutSelectedWeightedTree(): boolean {
+    const { nodes, scope, focus, selected, section } = this.getSelectedGraphItems();
+    if (nodes.length === 0) return false;
+    const items = focus ? getMovableLayoutItems(this.project.stageManager.getConnectableEntity(), scope) : nodes;
+    const edges = this.project.stageManager
+      .getEdges()
+      .filter((edge) => !("lineType" in edge && edge.lineType === "dashed"));
+    const selectedSet = new Set(selected);
+    const center = Vector.same(0.5);
+    const readBounds = (item: ConnectableEntity) => {
+      const rect = item.collisionBox.getRectangle();
+      // 从世界坐标反算的尺寸会带入舍入误差，不能拿它改变同权重分支的顺序。
+      const roundSize = (value: number) => Math.round(value / weightedLayoutPrecision) * weightedLayoutPrecision;
+      return new Rectangle(rect.location, new Vector(roundSize(rect.width), roundSize(rect.height)));
+    };
+    const arrange = (
+      items: ConnectableEntity[],
+      parent: Section | null,
+      includeContents: boolean,
+      rootId?: string,
+      incoming = new Map<ConnectableEntity, Vector>(),
+    ): boolean => {
+      const byId = new Map(items.sort((a, b) => a.selectionOrder - b.selectionOrder).map((node) => [node.uuid, node]));
+      const layoutEdges = edges.flatMap((edge) => {
+        const source = getLayoutItem(edge.source, parent);
+        const target = getLayoutItem(edge.target, parent);
+        if (!source || !target || source === target || !byId.has(source.uuid) || !byId.has(target.uuid)) return [];
+        return [{ edge, source: source.uuid, target: target.uuid }];
+      });
+      const entryDirections = new Map<string, Vector>();
+      for (const [node, direction] of incoming) {
+        const item = getLayoutItem(node, parent);
+        if (item && byId.has(item.uuid) && !entryDirections.has(item.uuid)) entryDirections.set(item.uuid, direction);
+      }
+      const groups = items.filter((item): item is Section => item instanceof Section);
+      // 组内连线在外层合并成一个节点，组内成员仍要计入它的环绕半径。
+      const groupMemberCounts = new Map(
+        groups.map((group) => [
+          group.uuid,
+          this.project.sectionMethods
+            .getAllEntitiesInSelectedSectionsOrEntities([group])
+            .filter((member) => member !== group && member instanceof ConnectableEntity).length,
+        ]),
+      );
+      const expandedGroups = groups.filter((group) => !group.isCollapsed);
+      // 组内朝向只取决于连线和固定参考尺寸，上一轮排布产生的分组边界不再反过来改变方向。
+      const directionBounds = new Map<string, Rectangle>();
+      if (expandedGroups.length > 0) {
+        for (const item of items) {
+          const size = groupMemberCounts.has(item.uuid) ? weightedLayoutGroupReferenceSize : readBounds(item).size;
+          directionBounds.set(item.uuid, new Rectangle(Vector.getZero(), size));
+        }
+      }
+      const planned = expandedGroups.length
+        ? computeWeightedTreeLayout(directionBounds, layoutEdges, rootId, entryDirections, groupMemberCounts)
+        : undefined;
+      let arrangedChildren = false;
+      for (const item of expandedGroups) {
+        if (rootId !== undefined && !planned?.has(item.uuid)) continue;
+        const all = includeContents || rootId !== undefined || selectedSet.has(item);
+        const children = all ? item.children.filter((node) => node instanceof ConnectableEntity) : selected;
+        const entries = new Map<ConnectableEntity, Vector>();
+        for (const [node, direction] of incoming) {
+          if (getLayoutItem(node, parent) === item) entries.set(node, direction);
+        }
+        const targetLocation = planned?.get(item.uuid);
+        if (targetLocation) {
+          const targetCenter = targetLocation.add(directionBounds.get(item.uuid)!.size.divide(2));
+          for (const { edge, source, target } of layoutEdges) {
+            if (target !== item.uuid || entries.has(edge.target)) continue;
+            const sourceLocation = planned?.get(source);
+            if (!sourceLocation) continue;
+            const sourceCenter = sourceLocation.add(directionBounds.get(source)!.size.divide(2));
+            const direction = targetCenter.subtract(sourceCenter);
+            if (!direction.isZero()) entries.set(edge.target, direction);
+          }
+        }
+        if (arrange(getMovableLayoutItems(children, item), item, all, undefined, entries)) arrangedChildren = true;
+      }
+      // 组内排布改变了分组尺寸，外层按新边界避让。
+      const bounds = new Map(items.map((item) => [item.uuid, readBounds(item)]));
+      const positions = computeWeightedTreeLayout(
+        bounds,
+        layoutEdges.map(({ edge, source, target }) => {
+          const item = byId.get(target);
+          if (!(item instanceof Section) || item.isCollapsed || edge.target === item) return { source, target };
+          let entry = edge.target;
+          while (entry.isHiddenBySectionCollapse && entry.parentSection) entry = entry.parentSection;
+          const targetOffset = entry.collisionBox.getRectangle().center.subtract(bounds.get(target)!.center);
+          return { source, target, targetOffset };
+        }),
+        rootId,
+        entryDirections,
+        groupMemberCounts,
+      );
+      if (!positions) return arrangedChildren;
+      for (const item of items) if (positions.has(item.uuid)) item.diagramLayout = undefined;
+      const moves = [...positions].map(([id, location]) => ({ node: byId.get(id)!, location }));
+      if (
+        moves.some(
+          ({ node, location }) =>
+            node.collisionBox.getRectangle().location.distance(location) > weightedLayoutPrecision,
+        )
+      ) {
+        this.applyNodeLayout(moves, parent === scope);
+      }
+      let changed = false;
+      for (const { edge, source, target } of layoutEdges) {
+        if (!(edge instanceof LineEdge) || !positions.has(source) || !positions.has(target)) continue;
+        if (edge.fishboneRoute) {
+          edge.fishboneRoute = undefined;
+          changed = true;
+        }
+        const direction = edge.fixedEndpoints ? edge.bodyLine.direction() : undefined;
+        const shouldReset = (rate: Vector, fromSource: boolean) => {
+          if (rate.x !== 0.5 && rate.y !== 0.5) return false;
+          const normal = LineEdge.getNormalVectorByRate(rate);
+          if (!normal) return false;
+          // 只有固定端点会沿旧方向折返时，才重新选择出入边。
+          return !direction || normal.dot(direction) * (fromSource ? 1 : -1) <= 0;
+        };
+        if (LineEdge.usesBoundaryPorts(edge.source) && shouldReset(edge.sourceRectangleRate, true)) {
+          edge.sourceRectangleRate = center.clone();
+          changed = true;
+        }
+        if (LineEdge.usesBoundaryPorts(edge.target) && shouldReset(edge.targetRectangleRate, false)) {
+          edge.targetRectangleRate = center.clone();
+          changed = true;
+        }
+        if (edge.fixedEndpoints && edge.sourceRectangleRate.equals(center) && edge.targetRectangleRate.equals(center)) {
+          edge.fixedEndpoints = undefined;
+          changed = true;
+        }
+      }
+      if (changed) this.project.historyManager.recordStep();
+      return true;
+    };
+    let applied = false;
+    this.project.historyManager.batch(() => {
+      applied = arrange(items, scope, section !== undefined, focus?.uuid);
+    });
+    return applied;
   }
 
   canLayoutSelectedTidyTree() {
@@ -110,6 +271,7 @@ export class LayoutManager {
       return "changed";
     }
     this.project.historyManager.batch(() => {
+      for (const node of nodes) node.diagramLayout = undefined;
       this.applyNodeLayout(nodes.map((node) => ({ node, location: positions.get(node.uuid)! })));
       this.centerTidyTreeEndpoints(nodeSet);
     });
@@ -120,6 +282,10 @@ export class LayoutManager {
     const leftCenter = new Vector(0.01, 0.5);
     let changed = false;
     for (const edge of this.project.stageManager.getLineEdges()) {
+      if (nodes.has(edge.source) && nodes.has(edge.target) && edge.fishboneRoute) {
+        edge.fishboneRoute = undefined;
+        changed = true;
+      }
       if (edge.fixedEndpoints || edge.lineType === "dashed" || !nodes.has(edge.source) || !nodes.has(edge.target)) {
         continue;
       }
@@ -346,7 +512,7 @@ export class LayoutManager {
     return factor;
   }
 
-  private applyNodeLayout(moves: { node: Entity; location: Vector }[]) {
+  private applyNodeLayout(moves: { node: Entity; location: Vector }[], solveSectionCollisions = true) {
     const needsMove = ({ node, location }: (typeof moves)[number]) =>
       !location.equals(node.collisionBox.getRectangle().location);
     if (!moves.some(needsMove)) return;
@@ -359,7 +525,7 @@ export class LayoutManager {
     try {
       for (const { node, location } of moves) {
         const parent = node.parentSection;
-        if (parent && !parents.has(parent)) {
+        if (solveSectionCollisions && parent && !parents.has(parent)) {
           const before = solver?.getPlacementBounds(parent);
           if (before) parents.set(parent, before);
         }

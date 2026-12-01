@@ -59,6 +59,7 @@ import { AutoLayout } from "@/core/service/controlService/autoLayoutEngine/mainT
 import { KeyboardOnlyTreeEngine } from "@/core/service/controlService/keyboardOnlyEngine/keyboardOnlyTreeEngine";
 import { AutoAlign } from "./concreteMethods/StageAutoAlignManager";
 import { EntityRenderer } from "@/core/render/canvas2d/entityRenderer/EntityRenderer";
+import { EdgeRenderer } from "@/core/render/canvas2d/entityRenderer/edge/EdgeRenderer";
 import { SectionRenderer } from "@/core/render/canvas2d/entityRenderer/section/SectionRenderer";
 import { TreeImporter } from "@/core/service/dataGenerateService/stageImportEngine/TreeImporter";
 import { ControllerNodeConnectionClass } from "@/core/service/controlService/controller/concrete/ControllerNodeConnection";
@@ -662,6 +663,179 @@ function createProjectWithHistory() {
   return project;
 }
 
+it("reflows fishbone edits in one undo step and frees a disconnected subtree", () => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  Object.assign(project, { camera: { location: new Vector(120, 80) } });
+  Object.assign(project.syncAssociationManager, { syncFrom: vi.fn() });
+  const root = new TextNode(project, { text: "Root" });
+  const branch = new TextNode(project, { text: "Branch" });
+  const child = new TextNode(project, { text: "Child" });
+  const cut = lineEdge([root, branch]);
+  project.stage.push(root, branch, child, cut, lineEdge([branch, child]));
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  root.isSelected = true;
+  expect(new LayoutManager(project).layoutSelectedFishbone()).toBe(true);
+  expect(root.diagramLayout).toBe("fishbone");
+  expect(branch.diagramLayout).toBeUndefined();
+
+  root.isSelected = false;
+  branch.isSelected = true;
+  const before = branch.rectangle.clone();
+  branch.rename("A wider branch title for the fishbone diagram");
+  const editCenter = branch.rectangle.center;
+  project.historyManager.recordStep();
+  expect(branch.rectangle.center).toEqual(editCenter);
+  expect(child.rectangle.left).toBeGreaterThan(branch.rectangle.right);
+  expect(project.camera.location).toEqual(new Vector(120, 80));
+
+  project.historyManager.undo();
+  const find = (uuid: string) => project.stageManager.getTextNodes().find((node) => node.uuid === uuid)!;
+  expect(find(root.uuid).diagramLayout).toBe("fishbone");
+  expect(find(branch.uuid).rectangle).toEqual(before);
+  project.historyManager.redo();
+  expect(find(branch.uuid).rectangle.center).toEqual(editCenter);
+
+  const newLeaf = new TextNode(project, { text: "New child" });
+  project.stageManager.add(newLeaf, true);
+  expect(project.stageManager.connectEntity(find(branch.uuid), newLeaf)).toBe(true);
+  expect(project.autoLayout.isInFishboneDiagram(newLeaf)).toBe(true);
+  expect(newLeaf.rectangle.left).toBeGreaterThan(find(branch.uuid).rectangle.right);
+
+  expect(
+    project.stageManager.deleteEdge(project.stageManager.getLineEdges().find((edge) => edge.uuid === cut.uuid)!),
+  ).toBe(true);
+  expect(project.autoLayout.isInFishboneDiagram(find(branch.uuid))).toBe(false);
+  expect(project.stageManager.getLineEdges().every((edge) => edge.graphLayout === undefined)).toBe(true);
+  const childBefore = find(child.uuid).rectangle.location;
+  find(branch.uuid).moveTo(new Vector(2000, 1500));
+  project.historyManager.recordStep();
+  expect(find(child.uuid).rectangle.location).toEqual(childBefore);
+});
+
+it("moves the whole fishbone when an external node hits one of its branches", () => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  const root = new TextNode(project, { text: "Root" });
+  const branch = new TextNode(project, { text: "Branch" });
+  const child = new TextNode(project, { text: "Child" });
+  const other = new TextNode(project, { text: "Other" });
+  other.moveTo(new Vector(-500, -500));
+  project.stage.push(root, branch, child, other, lineEdge([root, branch]), lineEdge([branch, child]));
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  expect(project.autoLayout.applyFishbone([root, branch, child], root)).toBe(true);
+  const members = [root, branch, child];
+  const before = members.map((node) => node.rectangle.location.clone());
+
+  const previous = Settings.isEnableEntityCollision;
+  Settings.isEnableEntityCollision = true;
+  try {
+    other.move(child.rectangle.location.subtract(other.rectangle.location));
+    project.historyManager.recordStep();
+  } finally {
+    Settings.isEnableEntityCollision = previous;
+  }
+  const shift = root.rectangle.location.subtract(before[0]);
+  expect(shift.isZero()).toBe(false);
+  for (const [index, node] of members.entries()) {
+    expect(node.rectangle.location.subtract(before[index])).toEqual(shift);
+    expect(node.rectangle.isCollideWith(other.rectangle)).toBe(false);
+  }
+});
+
+it("alternates a vertical spine and fits parallel horizontal fishbones beside it", () => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  const [root, left, right, last, leftA, leftB, rightA, rightB] = [
+    "Root",
+    "Left",
+    "Right",
+    "Last",
+    "Left A",
+    "Left B",
+    "Right A",
+    "Right B",
+  ].map((text) => new TextNode(project, { text }));
+  const connect = (source: TextNode, target: TextNode, sourceRectangleRate: Vector) =>
+    new LineEdge(project, { associationList: [source, target], sourceRectangleRate });
+  const down = new Vector(0.5, 0.99);
+  const horizontal = new Vector(0.99, 0.5);
+  const spine = [connect(root, left, down), connect(root, right, down), connect(root, last, down)];
+  const horizontalSpines = [
+    connect(left, leftA, horizontal),
+    connect(left, leftB, horizontal),
+    connect(right, rightA, horizontal),
+    connect(right, rightB, horizontal),
+  ];
+  const nodes = [root, left, right, last, leftA, leftB, rightA, rightB];
+  project.stage.push(...nodes, ...spine, ...horizontalSpines);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+
+  expect(project.autoLayout.applyFishbone(nodes, root)).toBe(true);
+  expect(left.rectangle.right).toBeLessThan(root.rectangle.center.x);
+  expect(right.rectangle.left).toBeGreaterThan(root.rectangle.center.x);
+  expect(last.rectangle.right).toBeLessThan(root.rectangle.center.x);
+  expect(leftA.rectangle.right).toBeLessThan(left.rectangle.left);
+  expect(rightA.rectangle.left).toBeGreaterThan(right.rectangle.right);
+  for (const edge of spine) {
+    const [trunk] = edge.fishboneLines!;
+    expect(trunk.start).toEqual(root.rectangle.bottomCenter);
+    expect(trunk.end.x).toBe(trunk.start.x);
+  }
+  for (const edge of horizontalSpines) {
+    const [trunk] = edge.fishboneLines!;
+    expect(trunk.end.y).toBe(trunk.start.y);
+  }
+  for (const [index, node] of nodes.entries()) {
+    expect(nodes.slice(index + 1).some((other) => node.rectangle.isCollideWith(other.rectangle))).toBe(false);
+  }
+
+  const next = new TextNode(project, { text: "Next" });
+  next.moveTo(new Vector(root.rectangle.left, last.rectangle.bottom + 150));
+  const nextEdge = connect(root, next, down);
+  project.stage.push(next, nextEdge);
+  project.stageManager.updateReferences();
+  project.historyManager.recordStep();
+  expect(next.diagramLayout).toBeUndefined();
+  expect(next.rectangle.left).toBeGreaterThan(root.rectangle.center.x);
+  expect(nextEdge.fishboneDirection).toBe(Direction.Down);
+  expect(horizontalSpines[0].fishboneDirection).toBe(Direction.Left);
+});
+
+it.each([new Vector(0.99, 0.5), new Vector(0.5, 0.99)])(
+  "keeps room for fishbone arrow shafts when the root font grows (port %s)",
+  (sourceRectangleRate) => {
+    const project = createProjectWithHistory();
+    project.autoLayout = new AutoLayout(project);
+    const root = new TextNode(project, { text: "应用规模化" });
+    const branches = [new TextNode(project, { text: "测试" }), new TextNode(project, { text: "性能优化" })];
+    const edges = branches.map(
+      (target) =>
+        new LineEdge(project, { associationList: [root, target], sourceRectangleRate, arrowType: "hollow-triangle" }),
+    );
+    project.stage.push(root, ...branches, ...edges);
+    project.stageManager.updateReferences();
+    project.historyManager = new HistoryManager(project);
+    root.isSelected = true;
+    const layout = new LayoutManager(project);
+    expect(layout.layoutSelectedFishbone()).toBe(true);
+
+    const shaftLength = (edge: LineEdge) => edge.fishboneLines!.at(-1)!.length() - 1.8 * 8 * edge.edgeWidth;
+    const before = edges.map(shaftLength);
+    const rootCenter = root.rectangle.center;
+    for (let i = 0; i < 4; i++) layout.adjustSelectedFontSize(true);
+
+    expect(root.rectangle.center).toEqual(rootCenter);
+    expect(edges[0].edgeWidth).toBeGreaterThan(2);
+    for (const [index, edge] of edges.entries()) {
+      expect(shaftLength(edge)).toBeGreaterThanOrEqual(before[index]);
+    }
+  },
+);
+
 it.each([false, true])("adjusts selected fonts with spacing=%s and undoes the change in one step", (withSpacing) => {
   const project = createProjectWithHistory();
   const left = new TextNode(project, { text: "Left" });
@@ -813,7 +987,7 @@ it.each([
   }
 });
 
-it("creates each qualifying nested group once as a tree expands past five descendants", () => {
+it("leaves existing nodes and groups intact during expansion, and groups branches on explicit formatting", () => {
   const project = createProjectWithHistory();
   project.autoLayout = new AutoLayout(project);
   const root = new TextNode(project, { text: "Root" });
@@ -830,8 +1004,24 @@ it("creates each qualifying nested group once as a tree expands past five descen
   expect(project.stageManager.getSections()).toHaveLength(0);
   project.historyManager.recordStep();
 
+  descendants[2].setFontScaleLevel(3);
+  root.isSelected = true;
+  const originalBounds = [root, ...descendants].map((node) => node.rectangle.clone());
+  const originalFontLevels = [root, ...descendants].map((node) => node.fontScaleLevel);
+  project.camera = { currentScale: 0.28, targetScale: 0.32, location: new Vector(120, 75) } as Project["camera"];
+  const originalView = { ...project.camera };
   const importer = new TreeImporter(project);
   expect(importer.importFromNode(descendants.at(-1)!.uuid, "Next\n  Last", 2)).toEqual({ success: true, nodeCount: 2 });
+  const nodes = project.stageManager.getTextNodes();
+  expect(nodes.slice(0, 6).map((node) => node.rectangle)).toEqual(originalBounds);
+  expect(nodes.slice(0, 6).map((node) => node.fontScaleLevel)).toEqual(originalFontLevels);
+  expect(project.camera).toEqual(originalView);
+  expect(project.stageManager.getSelectedEntities()).toEqual([root]);
+  expect(project.stageManager.getSections()).toHaveLength(0);
+  expect(nodes.slice(-2).map((node) => node.fontScaleLevel)).toEqual([-2, -2]);
+  project.historyManager.recordStep();
+
+  project.autoLayout.formatMindMap(nodes);
   const [outer] = project.stageManager.getRootSections();
   const inner = descendants[0].parentSection!;
   expect(outer.children[0]).toBe(root);
@@ -842,10 +1032,6 @@ it("creates each qualifying nested group once as a tree expands past five descen
   expect(project.stageManager.getSections()).toHaveLength(2);
   expect(descendants[1].getFontSize()).toBeLessThan(descendants[0].getFontSize());
   expect(descendants[0].getFontSize()).toBeLessThan(root.getFontSize());
-  project.historyManager.recordStep();
-
-  project.autoLayout.formatMindMap(project.stageManager.getTextNodes());
-  expect(project.stageManager.getSections()).toHaveLength(2);
   project.historyManager.undo();
   expect(project.stageManager.getSections()).toHaveLength(0);
   project.historyManager.redo();
@@ -1220,15 +1406,18 @@ it("keeps an expanded branch inside its existing group and clears a locked neigh
   project.stage.push(root, manual, neighbor, locked);
   project.stageManager.updateReferences();
   const before = locked.rectangle.clone();
-  const width = manual.rectangle.width;
+  const rootBefore = root.rectangle.clone();
+  const neighborBefore = neighbor.rectangle.clone();
 
   const nodes = project.autoLayout.growMindMap(root, [{ text: "Child" }, { text: "Leaf", parentIndex: 0 }]);
 
   expect(nodes.every((node) => node.parentSection === manual)).toBe(true);
-  expect(manual.rectangle.width).toBeGreaterThan(width);
+  expect(root.rectangle).toEqual(rootBefore);
+  expect(nodes.every((node) => node.rectangle.isAbsoluteIn(manual.rectangle))).toBe(true);
   expect(manual.rectangle.isCollideWith(locked.rectangle)).toBe(false);
   expect(locked.rectangle).toEqual(before);
-  expect(nodes[1].rectangle.left).toBeGreaterThan(nodes[0].rectangle.right);
+  expect(neighbor.rectangle).toEqual(neighborBefore);
+  expect(nodes[1].rectangle.isCollideWith(nodes[0].rectangle)).toBe(false);
 });
 
 it("uses the actual AI-generated theme as the root and starts clear of existing groups", () => {
@@ -1402,6 +1591,287 @@ it.each([false, true])("applies tidy tree spacing in one undo step (selected sec
   expect(project.historyManager.canUndo).toBe(false);
   project.historyManager.redo();
   expect(project.stageManager.getLineEdges()[0].sourceRectangleRate).toEqual(new Vector(0.99, 0.5));
+});
+
+it.each(["root", "selection", "group"])("runs radial layout inside nested groups when selecting the %s", (mode) => {
+  const project = createProjectWithHistory();
+  const root = new TextNode(project, { text: "Root" });
+  const hub = new TextNode(project, { text: "Hub" });
+  const first = new TextNode(project, { text: "First" });
+  const second = new TextNode(project, { text: "Other" });
+  first.moveTo(new Vector(640, 0));
+  second.moveTo(new Vector(1280, 0));
+  const inner = new Section(project, { children: [hub, first, second] });
+  const outer = new Section(project, { children: [inner] });
+  project.stage.push(
+    root,
+    outer,
+    inner,
+    hub,
+    first,
+    second,
+    lineEdge([root, hub]),
+    lineEdge([hub, first]),
+    lineEdge([hub, second]),
+  );
+  project.stageManager.updateReferences();
+  root.isSelected = mode !== "group";
+  outer.isSelected = mode !== "root";
+  project.historyManager = new HistoryManager(project);
+
+  expect(new LayoutManager(project).layoutSelectedWeightedTree()).toBe(true);
+  const firstSpoke = first.rectangle.center.subtract(hub.rectangle.center);
+  const secondSpoke = second.rectangle.center.subtract(hub.rectangle.center);
+  if (mode === "group") {
+    expect(firstSpoke.angle(secondSpoke)).toBeCloseTo(Math.PI);
+  } else {
+    const incoming = hub.rectangle.center.subtract(root.rectangle.center);
+    expect(incoming.magnitude()).toBeLessThan(420);
+    expect(firstSpoke.dot(incoming)).toBeGreaterThan(0);
+    expect(secondSpoke.dot(incoming)).toBeGreaterThan(0);
+    expect(firstSpoke.angle(secondSpoke)).toBeCloseTo(Math.PI / 2);
+  }
+  expect(firstSpoke.magnitude()).toBeLessThan(400);
+  expect(secondSpoke.magnitude()).toBeLessThan(400);
+  expect(first.rectangle.isAbsoluteIn(inner.rectangle)).toBe(true);
+  expect(second.rectangle.isAbsoluteIn(inner.rectangle)).toBe(true);
+  expect(inner.rectangle.isAbsoluteIn(outer.rectangle)).toBe(true);
+  if (mode !== "group") expect(root.rectangle.isCollideWith(outer.rectangle)).toBe(false);
+  project.historyManager.undo();
+  expect(project.stageManager.getTextNodes().find((node) => node.uuid === first.uuid)!.rectangle.location).toEqual(
+    new Vector(640, 0),
+  );
+  expect(project.historyManager.canUndo).toBe(false);
+});
+
+it.each([false, true])("keeps short branches inside populated groups' radial layer (collapsed=%s)", (isCollapsed) => {
+  const project = createProjectWithHistory();
+  const root = new TextNode(project, { text: "Application" });
+  const shortBranches = ["Tests", "Server"].map((text) => {
+    const hub = new TextNode(project, { text });
+    const leaves = ["First", "Second"].map((text) => new TextNode(project, { text }));
+    project.stage.push(hub, ...leaves, lineEdge([root, hub]), ...leaves.map((leaf) => lineEdge([hub, leaf])));
+    return { hub, leaves };
+  });
+  const groups = ["Performance", "Router"].map((text) => {
+    const members = Array.from({ length: 16 }, (_, index) => {
+      const node = new TextNode(project, { text: `Member ${index}` });
+      node.moveTo(new Vector((index % 4) * 140, Math.floor(index / 4) * 110));
+      return node;
+    });
+    const nested = new Section(project, { children: members.slice(1) });
+    const group = new Section(project, { text, children: [members[0], nested], isCollapsed });
+    project.stage.push(group, nested, ...members, lineEdge([root, members[0]]));
+    return { group, entry: members[0] };
+  });
+  project.stage.push(root);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  root.isSelected = true;
+
+  expect(new LayoutManager(project).layoutSelectedWeightedTree()).toBe(true);
+  const distance = (item: Section | TextNode) => item.rectangle.center.distance(root.rectangle.center);
+  const farthestShort = Math.max(...shortBranches.map(({ hub }) => distance(hub)));
+  expect(farthestShort).toBeLessThan(270);
+  expect(farthestShort).toBeLessThan(Math.min(...groups.map(({ group }) => distance(group))));
+  const directions = [
+    ...shortBranches.map(({ hub }) => hub),
+    ...groups.map(({ group, entry }) => (isCollapsed ? group : entry)),
+  ].map((node) => node.rectangle.center.subtract(root.rectangle.center).normalize());
+  for (const [index, direction] of directions.entries()) {
+    for (const other of directions.slice(index + 1)) {
+      expect(direction.dot(other)).toBeLessThan(Math.cos((85 * Math.PI) / 180));
+    }
+  }
+  const inner = [root, ...shortBranches.flatMap(({ hub, leaves }) => [hub, ...leaves])];
+  for (const { group } of groups) {
+    const bounds = group.rectangle;
+    expect(inner.some((node) => bounds.isCollideWithRectangle(node.rectangle.expandFromCenter(43)))).toBe(false);
+  }
+  expect(groups[0].group.rectangle.isCollideWithRectangle(groups[1].group.rectangle)).toBe(false);
+});
+
+it("keeps the same radial layout across repeated clicks with a connection between grouped members", () => {
+  const project = createProjectWithHistory();
+  const root = new TextNode(project, { text: "Root" });
+  const hub = new TextNode(project, { text: "Hub" });
+  const exit = new TextNode(project, { text: "Exit" });
+  const firstSpoke = new TextNode(project, { text: "First local branch" });
+  const secondSpoke = new TextNode(project, { text: "Second local branch" });
+  const entry = new TextNode(project, { text: "Entry" });
+  const leaf = new TextNode(project, { text: "Leaf" });
+  const other = new TextNode(project, { text: "Other" });
+  exit.moveTo(new Vector(-850, 80));
+  leaf.moveTo(new Vector(-30, 1100));
+  const source = new Section(project, { text: "Source", children: [hub, exit, firstSpoke, secondSpoke] });
+  const target = new Section(project, { text: "Target", children: [entry, leaf] });
+  project.stage.push(
+    root,
+    source,
+    target,
+    hub,
+    exit,
+    firstSpoke,
+    secondSpoke,
+    entry,
+    leaf,
+    other,
+    lineEdge([root, hub]),
+    lineEdge([root, other]),
+    lineEdge([hub, exit]),
+    lineEdge([hub, firstSpoke]),
+    lineEdge([hub, secondSpoke]),
+    lineEdge([exit, entry]),
+    lineEdge([entry, leaf]),
+  );
+  project.stageManager.updateReferences();
+  root.isSelected = source.isSelected = target.isSelected = other.isSelected = true;
+  project.historyManager = new HistoryManager(project);
+  const recordStep = vi.spyOn(project.historyManager, "recordStep");
+  const layout = new LayoutManager(project);
+
+  expect(layout.layoutSelectedWeightedTree()).toBe(true);
+  const incoming = hub.rectangle.center.subtract(root.rectangle.center);
+  const localOffsets = [exit, firstSpoke, secondSpoke].map((node) =>
+    node.rectangle.center.subtract(hub.rectangle.center),
+  );
+  const sideSpokes = localOffsets.filter((offset) => incoming.dot(offset) < 0);
+  expect(sideSpokes).toHaveLength(2);
+  expect(incoming.cross(sideSpokes[0]) * incoming.cross(sideSpokes[1])).toBeLessThan(0);
+  const nodes = [root, hub, exit, firstSpoke, secondSpoke, entry, leaf, other];
+  const before = nodes.map((item) => item.rectangle.location.clone());
+  recordStep.mockClear();
+
+  for (let index = 0; index < 2; index++) {
+    expect(layout.layoutSelectedWeightedTree()).toBe(true);
+    for (const [nodeIndex, item] of nodes.entries()) {
+      expect(item.rectangle.location.distance(before[nodeIndex])).toBeLessThan(1e-6);
+    }
+  }
+  expect(recordStep).not.toHaveBeenCalled();
+  leaf.moveTo(leaf.rectangle.location.add(new Vector(540, -400)));
+  expect(layout.layoutSelectedWeightedTree()).toBe(true);
+  expect(leaf.rectangle.location.distance(before[nodes.indexOf(leaf)])).toBeLessThan(1e-6);
+});
+
+it("reconnects automatic side ports in a radial layout and undoes them with the node positions", () => {
+  const project = createProjectWithHistory();
+  const root = new TextNode(project, { text: "Root" });
+  const child = new TextNode(project, { text: "Child" });
+  const leaf = new TextNode(project, { text: "Leaf" });
+  const automatic = lineEdge([root, child]);
+  automatic.sourceRectangleRate = new Vector(0.99, 0.5);
+  automatic.targetRectangleRate = new Vector(0.01, 0.5);
+  const fixed = lineEdge([child, leaf]);
+  fixed.sourceRectangleRate = new Vector(0.5, 0.01);
+  fixed.fixedEndpoints = true;
+  project.stage.push(root, child, leaf, automatic, fixed);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  const before = child.rectangle.location.clone();
+  root.isSelected = true;
+
+  expect(new LayoutManager(project).layoutSelectedWeightedTree()).toBe(true);
+  expect(child.rectangle.location).not.toEqual(before);
+  expect(automatic.sourceRectangleRate).toEqual(Vector.same(0.5));
+  expect(automatic.targetRectangleRate).toEqual(Vector.same(0.5));
+  expect(fixed.sourceRectangleRate).toEqual(new Vector(0.5, 0.01));
+  project.historyManager.undo();
+  expect(project.stageManager.getTextNodes()[1].rectangle.location).toEqual(before);
+  expect(project.stageManager.getLineEdges()[0].sourceRectangleRate).toEqual(new Vector(0.99, 0.5));
+  expect(project.historyManager.canUndo).toBe(false);
+});
+
+it("reroutes backward fixed ports when applying a radial layout", () => {
+  const project = createProjectWithHistory();
+  const root = new TextNode(project, { text: "Transition" });
+  const branch = new TextNode(project, { text: "JavaScript 钩子" });
+  const leaf = new TextNode(project, { text: "beforeEnter / enter / afterEnter" });
+  const wrongBoth = lineEdge([root, branch]);
+  wrongBoth.sourceRectangleRate = new Vector(0.01, 0.5);
+  wrongBoth.targetRectangleRate = new Vector(0.99, 0.5);
+  wrongBoth.fixedEndpoints = true;
+  const mixed = lineEdge([branch, leaf]);
+  mixed.sourceRectangleRate = new Vector(0.99, 0.5);
+  mixed.targetRectangleRate = new Vector(0.5, 0.01);
+  mixed.fixedEndpoints = true;
+  project.stage.push(root, branch, leaf, wrongBoth, mixed);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  root.isSelected = true;
+
+  expect(new LayoutManager(project).layoutSelectedWeightedTree()).toBe(true);
+  expect(wrongBoth.sourceRectangleRate).toEqual(Vector.same(0.5));
+  expect(wrongBoth.targetRectangleRate).toEqual(Vector.same(0.5));
+  expect(wrongBoth.fixedEndpoints).toBeUndefined();
+  expect(mixed.sourceRectangleRate).toEqual(new Vector(0.99, 0.5));
+  expect(mixed.targetRectangleRate).toEqual(Vector.same(0.5));
+  expect(mixed.fixedEndpoints).toBe(true);
+  for (const edge of [wrongBoth, mixed]) {
+    const forward = edge.bodyLine.direction();
+    const curve = edge.getNormalCurve();
+    expect(curve.startDirection.dot(forward)).toBeGreaterThan(0);
+    expect(curve.endDirection.dot(forward)).toBeLessThan(0);
+  }
+
+  project.historyManager.undo();
+  const [restored] = project.stageManager.getLineEdges();
+  expect(restored.sourceRectangleRate).toEqual(new Vector(0.01, 0.5));
+  expect(restored.targetRectangleRate).toEqual(new Vector(0.99, 0.5));
+  expect(restored.fixedEndpoints).toBe(true);
+});
+
+it.each([false, true])("reroutes backward group ports in a radial layout (collapsed=%s)", (isCollapsed) => {
+  const project = createProjectWithHistory();
+  const root = new TextNode(project, { text: "Root" });
+  const member = new TextNode(project, { text: "Member" });
+  const group = new Section(project, { text: "Group", children: [member], isCollapsed });
+  const leaf = new TextNode(project, { text: "Leaf" });
+  const incoming = lineEdge([root, group]);
+  incoming.targetRectangleRate = new Vector(0.99, 0.5);
+  incoming.fixedEndpoints = true;
+  const outgoing = lineEdge([group, leaf]);
+  outgoing.sourceRectangleRate = new Vector(0.01, 0.5);
+  outgoing.fixedEndpoints = true;
+  project.stage.push(root, group, member, leaf, incoming, outgoing);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  root.isSelected = true;
+
+  expect(new LayoutManager(project).layoutSelectedWeightedTree()).toBe(true);
+  expect(incoming.targetRectangleRate).toEqual(Vector.same(0.5));
+  expect(outgoing.sourceRectangleRate).toEqual(Vector.same(0.5));
+  const incomingCurve = incoming.getNormalCurve();
+  const outgoingCurve = outgoing.getNormalCurve();
+  expect(incomingCurve.endDirection.dot(incoming.bodyLine.direction().normalize())).toBeLessThan(-0.95);
+  expect(outgoingCurve.startDirection.dot(outgoing.bodyLine.direction().normalize())).toBeGreaterThan(0.95);
+});
+
+it("routes a hidden member's connection to the collapsed group in canvas geometry and SVG", () => {
+  const project = createProjectWithHistory();
+  const outside = new TextNode(project, { text: "Outside" });
+  outside.moveTo(new Vector(360, 220));
+  const member = new TextNode(project, { text: "Member" });
+  const group = new Section(project, { text: "Group", children: [member], isCollapsed: true });
+  const edge = lineEdge([outside, member]);
+  edge.color = Color.Red;
+  edge.lineType = "dashed";
+  edge.arrowType = "filled-triangle";
+  project.stage.push(outside, group, member, edge);
+  project.stageManager.updateReferences();
+  const getNormalStageSvg = vi.fn();
+  Object.assign(project, { symmetryCurveEdgeRenderer: { getNormalStageSvg } });
+  const renderer = new EdgeRenderer(project);
+
+  const view = renderer.getEdgeView(edge);
+  expect(view.target).toBe(group);
+  const curve = view.getNormalCurve();
+  expect(group.distanceToBorder(curve.end)).toBeCloseTo(0);
+  expect(curve.endDirection.dot(view.bodyLine.direction().normalize())).toBeLessThan(-0.95);
+  renderer.getEdgeSvg(edge);
+  expect(getNormalStageSvg).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ target: group, color: Color.Red, lineType: "dashed", arrowType: "filled-triangle" }),
+  );
 });
 
 it("leaves the selection in place when it contains disconnected trees or no edges", async () => {

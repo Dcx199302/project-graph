@@ -124,7 +124,7 @@ export class NodeAdder {
         (edge): edge is ConnectableAssociation =>
           edge instanceof ConnectableAssociation && edge.associationList.includes(selectedEntity),
       );
-    if (connections.length > 0) {
+    if (connections.length > 0 || selectedEntity.diagramLayout) {
       return this.project.keyboardOnlyTreeEngine.generateChildNode("", true, false, {
         parent: selectedEntity,
         direction,

@@ -129,12 +129,13 @@ export class Section extends ConnectableEntity {
       isCollapsed = false,
       children = [] as Entity[],
       mindMapBranch = undefined as true | undefined,
+      diagramLayout = undefined as ConnectableEntity["diagramLayout"],
       details = [] as Value,
       borderStyle = "solid" as "solid" | "dashed" | "none",
     } = {},
     public unknown = false,
   ) {
-    super();
+    super(diagramLayout);
     this.uuid = uuid;
 
     if (collisionBoxNormal) {

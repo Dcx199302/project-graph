@@ -1,15 +1,24 @@
 import { Project } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
+import {
+  fishboneAxisPoint,
+  fishboneAxisRectangle,
+  type FishboneRoute,
+} from "@/core/service/controlService/autoLayoutEngine/directedLayouts";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Edge, type PreservedGraphLayout } from "@/core/stage/stageObject/association/Edge";
 import { EdgeCollisionBoxGetter } from "@/core/stage/stageObject/association/EdgeCollisionBoxGetter";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
+import { ConnectPoint } from "@/core/stage/stageObject/entity/ConnectPoint";
+import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
+import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
+import { Direction } from "@/types/directions";
 import { getMultiLineTextSize } from "@/utils/font";
 import { Color, Vector } from "@graphif/data-structures";
 import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializer";
-import { Rectangle } from "@graphif/shapes";
+import { Line, Rectangle, SymmetryCurve } from "@graphif/shapes";
 
 @passExtraAtArg1
 @passObject
@@ -27,10 +36,81 @@ export class LineEdge extends Edge {
   public arrowType: string = "default";
   @serializable
   public fixedEndpoints?: true;
+  @serializable
+  public fishboneRoute?: FishboneRoute;
+  @serializable
+  public fishboneDirection?: Direction;
   public hasParallelLineEdge = false;
 
   get collisionBox(): CollisionBox {
     return EdgeCollisionBoxGetter.getCollisionBox(this);
+  }
+
+  static usesBoundaryPorts(node: ConnectableEntity): boolean {
+    return node.clipConnectionToBoundary || node instanceof Section;
+  }
+
+  get fishboneLines(): Line[] | undefined {
+    if (this.graphLayout !== "fishbone" || !this.fishboneRoute || this.fixedEndpoints || this.shiftingIndex !== 0)
+      return;
+    const direction = this.fishboneDirection ?? Direction.Right;
+    const source = fishboneAxisRectangle(this.source.collisionBox.getRectangle(), direction);
+    const target = fishboneAxisRectangle(this.target.collisionBox.getRectangle(), direction);
+    if (source.right >= target.left) return;
+
+    const above = target.center.y < source.center.y;
+    let points: Vector[];
+    if (this.fishboneRoute === "spine") {
+      const tap = new Vector(target.center.x, source.center.y);
+      if (tap.y >= target.top && tap.y <= target.bottom) return;
+      const boundary = above ? target.bottomCenter : target.topCenter;
+      points = [source.rightCenter, tap, boundary];
+    } else if (this.fishboneRoute === "rib") {
+      const start = above ? source.topCenter : source.bottomCenter;
+      const end = target.leftCenter;
+      const rise = Math.min(16, Math.abs(end.y - start.y));
+      points = [start, new Vector(start.x, end.y + (above ? rise : -rise)), new Vector(start.x + 24, end.y), end];
+    } else {
+      const start = source.rightCenter;
+      const end = target.leftCenter;
+      const x = (start.x + end.x) / 2;
+      points = [start, new Vector(x, start.y), new Vector(x, end.y), end];
+    }
+    points = points.map((point) => fishboneAxisPoint(point, direction));
+    if (this.source instanceof ConnectPoint) points[0] = this.source.geometryCenter;
+    if (this.target instanceof ConnectPoint) points[points.length - 1] = this.target.geometryCenter;
+    return points.slice(1).flatMap((end, index) => (end.equals(points[index]) ? [] : [new Line(points[index], end)]));
+  }
+
+  getNormalCurve(): SymmetryCurve {
+    const { line, sourceRate, targetRate } = this.bodyLineGeometry;
+    const forward = line.direction().normalize();
+    const getDirection = (node: ConnectableEntity, rate: Vector, point: Vector, towardNeighbor: Vector) => {
+      const normal = Edge.getNormalVectorByRate(rate);
+      if (normal) return normal;
+      if (node instanceof ConnectPoint) return towardNeighbor;
+      const rect = node.collisionBox.getRectangle();
+      const boundaryNormal = rect.getNormalVectorAt(point);
+      // 自动端点沿节点之间的方向发散，避免同侧辐条都先水平或垂直走一段。
+      if (rate.x === 0.5 && rate.y === 0.5 && LineEdge.usesBoundaryPorts(node)) {
+        return boundaryNormal.dot(towardNeighbor) > 0
+          ? towardNeighbor.multiply(3).add(boundaryNormal).normalize()
+          : towardNeighbor;
+      }
+      const isInteriorAnchor =
+        (node instanceof ImageNode || node.constructor.name === "ReferenceBlockNode") &&
+        point.x !== rect.left &&
+        point.x !== rect.right &&
+        point.y !== rect.top &&
+        point.y !== rect.bottom;
+      return isInteriorAnchor ? towardNeighbor : boundaryNormal;
+    };
+    return new SymmetryCurve(
+      line.start,
+      getDirection(this.source, sourceRate, line.start, forward),
+      line.end,
+      getDirection(this.target, targetRate, line.end, forward.multiply(-1)),
+    );
   }
 
   /**
@@ -78,6 +158,8 @@ export class LineEdge extends Edge {
       fixedEndpoints = undefined as true | undefined,
       graphLayout = undefined as PreservedGraphLayout | undefined,
       fishboneLayout = undefined as boolean | undefined,
+      fishboneRoute = undefined as FishboneRoute | undefined,
+      fishboneDirection = undefined as Direction | undefined,
     },
     /** true表示解析状态，false表示解析完毕 */
     public unknown = false,
@@ -93,6 +175,8 @@ export class LineEdge extends Edge {
     this.arrowType = arrowType;
     this.fixedEndpoints = fixedEndpoints === true ? true : undefined;
     this.graphLayout = graphLayout ?? (fishboneLayout === true ? "fishbone" : undefined);
+    this.fishboneRoute = fishboneRoute;
+    this.fishboneDirection = fishboneDirection;
 
     this.adjustSizeByText();
   }
@@ -133,7 +217,8 @@ export class LineEdge extends Edge {
     if (this._shiftingIndex !== 0) {
       return new Rectangle(this.shiftingMidPoint.subtract(textSize.divide(2)), textSize);
     } else {
-      return new Rectangle(this.bodyLine.midPoint().subtract(textSize.divide(2)), textSize);
+      const labelLine = this.fishboneLines?.at(-1) ?? this.bodyLine;
+      return new Rectangle(labelLine.midPoint().subtract(textSize.divide(2)), textSize);
     }
   }
 

@@ -82,6 +82,8 @@ canvasToolbar:
   layoutError:
     notTree: Select one tree with a single root and one parent per child
     changed: The selection or graph changed during layout. Apply the layout again.
+    noWeightedTree: Select a starting node with outgoing connections or several nodes connected by directed edges
+    noFishbone: Select a root with children or multiple connected nodes
   actions:
     createTextNodeFromCameraLocation: Add at center
     createTextNodeFromMouseLocation: Add at cursor
@@ -105,6 +107,8 @@ canvasToolbar:
     layoutToTightSquareDeep: Recursive grid
     dagGraphAdjust: DAG layout
     packEntityToSection: Group
+    weightedTreeLayout: Weighted Layout
+    fishboneLayout: Fishbone Diagram
     textNodeToSection: Convert to section
     unpackEntityFromSection: Unpack
     folderSection: Fold/Unfold

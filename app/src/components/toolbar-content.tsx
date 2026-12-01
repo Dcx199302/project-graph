@@ -8,6 +8,7 @@ import { cn } from "@/utils/cn";
 import { formatKeyBindSequenceToString } from "@/utils/keyDisplay";
 import { isMac } from "@/utils/platform";
 import { Color } from "@graphif/data-structures";
+import i18next from "i18next";
 import { useAtomValue } from "jotai";
 import {
   AlignHorizontalJustifyCenter,
@@ -21,8 +22,10 @@ import {
   DiamondMinus,
   DiamondPlus,
   Ellipsis,
+  FishSymbol,
   Hand,
   LayoutGrid,
+  ListTree,
   Minus,
   MousePointer,
   Plus,
@@ -40,6 +43,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Separator } from "./ui/separator";
@@ -66,6 +70,7 @@ const alignRows = [
   ],
 ] as const;
 const layoutRows = [["layoutToSquare", "layoutToSquareVertical", "rectangleLayout"]] as const;
+const fishboneAction = "fishboneLayout";
 
 const modifierMenus = {
   Alt: { category: "align", modifier: "altKey", badge: isMac ? "⌥" : "Alt", rows: alignRows },
@@ -102,7 +107,7 @@ const categories = [
   {
     id: "layout",
     Icon: LayoutGrid,
-    rows: layoutRows,
+    rows: [...layoutRows, [fishboneAction]],
   },
   {
     id: "connect",
@@ -207,6 +212,13 @@ function stopCanvasKeys(event: ReactKeyboardEvent) {
 
 function runToolbarAction(id: string, project: Project) {
   project.controller.resetCountdownTimer();
+  if (id === fishboneAction) {
+    if (!project.layoutManager.layoutSelectedFishbone()) {
+      toast.warning(i18next.t("canvasToolbar:layoutError.noFishbone"));
+    }
+    project.loop();
+    return;
+  }
   project.loop();
   void KeyBindsUI.execute(id, project, "toolbar");
 }
@@ -462,6 +474,22 @@ function CanvasTools({ project }: { project: Project }) {
               runToolbarAction(id, project);
             }}
           />
+          <CanvasTooltip label={t("actions.weightedTreeLayout")}>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label={t("actions.weightedTreeLayout")}
+              className="relative size-8 min-w-0 shrink"
+              onClick={() => {
+                close();
+                project.controller.resetCountdownTimer();
+                if (!project.layoutManager.layoutSelectedWeightedTree()) toast.warning(t("layoutError.noWeightedTree"));
+                project.loop();
+              }}
+            >
+              <ListTree data-icon="inline-start" />
+            </Button>
+          </CanvasTooltip>
           <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-5" />
           {visibleCategories.map(({ id, Icon, rows }) => renderCategory(id, Icon, rows))}
           {renderCategory("more", Ellipsis, preview && previewCategory === "more" ? preview.rows : overflowRows)}
@@ -614,7 +642,7 @@ function ToolbarActions({
   showShortcutBadge?: boolean;
   shortcutVersion?: number;
 }) {
-  const { t } = useTranslation("keyBinds");
+  const { t } = useTranslation(["keyBinds", "canvasToolbar"]);
   const [bindings, setBindings] = useState(() => KeyBindsUI.getAllUIKeyBinds());
   const [selectionVersion, setSelectionVersion] = useState(0);
   const [hoveredAction, setHoveredAction] = useState<string>();
@@ -631,6 +659,7 @@ function ToolbarActions({
         ids.includes("redo") && project.historyManager.canRedo,
         ids.includes("jumpToSelectedEntities") && project.controller.layerMoving.canJump(),
         ids.includes("jumpToSelectedEntities") && project.controller.layerMoving.isActive,
+        ids.includes(fishboneAction) && project.layoutManager.isSelectedFishbone?.(),
       ].join("|");
     let previous = summarize();
     const timer = setInterval(() => {
@@ -668,6 +697,18 @@ function ToolbarActions({
                   orientation="vertical"
                   className="mx-0.5 self-center data-[orientation=vertical]:h-5"
                 />
+              ) : id === fishboneAction ? (
+                <Button
+                  key={id}
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={project.layoutManager.isSelectedFishbone?.() ?? false}
+                  className="aria-pressed:bg-accent"
+                  onClick={() => onRun(id)}
+                >
+                  <FishSymbol data-icon="inline-start" />
+                  {t("canvasToolbar:actions.fishboneLayout")}
+                </Button>
               ) : (
                 <ToolbarAction
                   key={id}

@@ -109,9 +109,44 @@ describe("edge geometry cache", () => {
     Object.setPrototypeOf(source, Section.prototype);
     expect(edge.collisionBox.getRectangle().height).toBe(200);
   });
+
+  it("uses the fishbone segments for hit testing and restores the curve for fixed ports", () => {
+    const { target, edge } = setup();
+    (target.collisionBox.shapes[0] as Rectangle).location.y = 200;
+    const before = edge.collisionBox;
+
+    edge.graphLayout = "fishbone";
+    edge.fishboneRoute = "spine";
+    const routed = edge.collisionBox;
+    expect(routed).not.toBe(before);
+    expect(routed.isContainsPoint(new Vector(200, 40))).toBe(true);
+    expect(routed.isContainsPoint(new Vector(350, 160))).toBe(true);
+    expect(routed.isContainsPoint(new Vector(200, 160))).toBe(false);
+    expect(edge.collisionBox).toBe(routed);
+
+    edge.fixedEndpoints = true;
+    expect(edge.collisionBox.shapes[0]).toBeInstanceOf(SymmetryCurve);
+  });
 });
 
 describe("automatic sides for ordinary directed edges", () => {
+  it("fans diagonal curves out from automatic anchors while keeping fixed side tangents", () => {
+    const { target, edge } = setup();
+    (target.collisionBox.shapes[0] as Rectangle).location.y = 150;
+    const curve = edge.getNormalCurve();
+    expect(curve.startDirection.y).toBeGreaterThan(0.2);
+    expect(curve.endDirection.y).toBeLessThan(-0.2);
+    const hitCurve = edge.collisionBox.shapes[0] as SymmetryCurve;
+    expect(hitCurve.bezier.ctrlPt1).toEqual(curve.bezier.ctrlPt1);
+    expect(hitCurve.bezier.ctrlPt2).toEqual(curve.bezier.ctrlPt2);
+
+    edge.fixedEndpoints = true;
+    edge.sourceRectangleRate = new Vector(0.99, 0.5);
+    edge.targetRectangleRate = new Vector(0.01, 0.5);
+    expect(edge.getNormalCurve().startDirection).toEqual(new Vector(1, 0));
+    expect(edge.getNormalCurve().endDirection).toEqual(new Vector(-1, 0));
+  });
+
   it("follows a moved target without changing direction, saved rates or curve hit geometry", () => {
     const { source, target, edge } = setup();
     edge.sourceRectangleRate = new Vector(0.99, 0.5);
@@ -203,4 +238,7 @@ it("preserves graph layout on reload and recognizes the legacy fishbone flag", (
     edge.graphLayout = layout;
     expect(reload(serialize(edge)).graphLayout).toBe(layout);
   }
+  edge.graphLayout = "fishbone";
+  edge.fishboneRoute = "spine";
+  expect(reload(serialize(edge)).fishboneRoute).toBe("spine");
 });

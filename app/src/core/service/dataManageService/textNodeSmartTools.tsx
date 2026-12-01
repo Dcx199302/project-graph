@@ -584,6 +584,7 @@ export namespace TextNodeSmartTools {
       ]),
       fileName,
       sectionName,
+      diagramLayout: selectedNode.diagramLayout,
     });
 
     project.stageManager.add(referenceBlock);

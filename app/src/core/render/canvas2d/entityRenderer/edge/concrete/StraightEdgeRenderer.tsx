@@ -22,15 +22,10 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
     super();
   }
 
-  getCuttingEffects(edge: LineEdge): Effect[] {
-    return [
-      EdgeCutEffect.default(
-        edge.bodyLine.start,
-        edge.bodyLine.end,
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
-        2,
-      ),
-    ];
+  getCuttingEffects(edge: LineEdge, segments = [edge.bodyLine]): Effect[] {
+    return segments.map(({ start, end }) =>
+      EdgeCutEffect.default(start, end, this.project.stageStyleManager.currentStyle.StageObjectBorder, 2),
+    );
   }
 
   getConnectedEffects(
@@ -102,7 +97,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
     }
   }
 
-  public renderNormalState(edge: LineEdge): void {
+  public renderNormalState(edge: LineEdge, segments = [edge.bodyLine]): void {
     // 直线绘制
     const edgeColor = edge.color.equals(Color.Transparent)
       ? this.project.stageStyleManager.currentStyle.StageObjectBorder
@@ -112,34 +107,35 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
     if (edge.source instanceof TextNode) {
       edgeWidth = edge.source.getBorderWidth();
     }
-    const straightBodyLine = edge.bodyLine;
+    const last = segments.at(-1)!;
     const scaledWidth = edgeWidth * this.project.camera.currentScale;
     const arrowType = edge.arrowType || "default";
 
     // 对空心/实心三角形，线体终点缩进到三角形底边，避免线穿入三角形内部
-    const direction = straightBodyLine.end.subtract(straightBodyLine.start).normalize();
-    const lineEnd = this.getAdjustedLineEnd(straightBodyLine.end, direction, arrowType, edgeWidth);
+    const direction = last.direction().normalize();
+    for (const segment of segments) {
+      const end = segment === last ? this.getAdjustedLineEnd(last.end, direction, arrowType, edgeWidth) : segment.end;
+      this.renderLine(
+        this.project.renderer.transformWorld2View(segment.start),
+        this.project.renderer.transformWorld2View(end),
+        edge,
+        scaledWidth,
+      );
+    }
 
-    this.renderLine(
-      this.project.renderer.transformWorld2View(straightBodyLine.start),
-      this.project.renderer.transformWorld2View(lineEnd),
-      edge,
-      scaledWidth,
-    );
-
-    this.project.edgeRenderer.renderLabel(edge, straightBodyLine.midPoint(), edge.textFontSize, edgeColor, "outlined");
+    this.project.edgeRenderer.renderLabel(edge, last.midPoint(), edge.textFontSize, edgeColor, "outlined");
     if (this.shouldRenderTargetArrow(edge)) {
       // 画箭头
-      this.renderArrowHead(edge, direction, straightBodyLine.end.clone(), 8 * edgeWidth);
+      this.renderArrowHead(edge, direction, last.end.clone(), 8 * edgeWidth, segments[0]);
     }
   }
 
-  public getNormalStageSvg(edge: LineEdge): React.ReactNode {
+  public getNormalStageSvg(edge: LineEdge, segments = [edge.bodyLine]): React.ReactNode {
     const edgeColor = edge.color.equals(Color.Transparent)
       ? this.project.stageStyleManager.currentStyle.StageObjectBorder
       : edge.color;
-    const line = edge.bodyLine;
-    const lineBody = SvgUtils.line(line.start, line.end, edgeColor, 2);
+    const line = segments.at(-1)!;
+    const lineBody = segments.map(({ start, end }) => SvgUtils.line(start, end, edgeColor, 2));
 
     let textNode: React.ReactNode = <></>;
     if (edge.text.trim() !== "") {
@@ -170,11 +166,17 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
     return <></>;
   }
 
-  private renderArrowHead(edge: LineEdge, direction: Vector, endPoint = edge.bodyLine.end.clone(), size = 15) {
+  private renderArrowHead(
+    edge: LineEdge,
+    direction: Vector,
+    endPoint = edge.bodyLine.end.clone(),
+    size = 15,
+    sourceSegment?: Line,
+  ) {
     const edgeColor = edge.color.equals(Color.Transparent)
       ? this.project.stageStyleManager.currentStyle.StageObjectBorder
       : edge.color;
-    const startPoint = edge.bodyLine.start.clone();
+    const startPoint = (sourceSegment?.start ?? edge.bodyLine.start).clone();
     // edgeWidth = size / 8（size = 8 * edgeWidth）
     const edgeWidth = size / 8;
     this.project.edgeRenderer.renderArrowByType(
@@ -185,6 +187,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
       edgeColor,
       edge.arrowType || "default",
       edgeWidth,
+      sourceSegment?.direction().normalize(),
     );
   }
 

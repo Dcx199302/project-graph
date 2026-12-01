@@ -1,11 +1,7 @@
 import { Settings } from "@/core/service/Settings";
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
-import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Circle, Line, SymmetryCurve } from "@graphif/shapes";
-import { ConnectPoint } from "../entity/ConnectPoint";
-import { ImageNode } from "../entity/ImageNode";
-import { Vector } from "@graphif/data-structures";
 
 export namespace EdgeCollisionBoxGetter {
   /**
@@ -24,6 +20,8 @@ export namespace EdgeCollisionBoxGetter {
       shiftingIndex: number;
       autoWidth: boolean;
       edgeWidth: number;
+      fishboneRoute: LineEdge["fishboneRoute"];
+      fishboneDirection: LineEdge["fishboneDirection"];
       sourceUuid: string;
       targetUuid: string;
       box: CollisionBox;
@@ -42,6 +40,7 @@ export namespace EdgeCollisionBoxGetter {
     const bodyLine = edge.bodyLine;
     const cached = cache.get(edge);
     const edgeWidth = edge.edgeWidth;
+    const fishboneRoute = edge.graphLayout === "fishbone" && !edge.fixedEndpoints ? edge.fishboneRoute : undefined;
     if (
       cached &&
       cached.bodyLine === bodyLine &&
@@ -49,6 +48,8 @@ export namespace EdgeCollisionBoxGetter {
       cached.shiftingIndex === edge.shiftingIndex &&
       cached.autoWidth === Settings.enableAutoEdgeWidth &&
       cached.edgeWidth === edgeWidth &&
+      cached.fishboneRoute === fishboneRoute &&
+      cached.fishboneDirection === edge.fishboneDirection &&
       cached.sourceUuid === edge.source.uuid &&
       cached.targetUuid === edge.target.uuid
     ) {
@@ -61,6 +62,8 @@ export namespace EdgeCollisionBoxGetter {
       shiftingIndex: edge.shiftingIndex,
       autoWidth: Settings.enableAutoEdgeWidth,
       edgeWidth,
+      fishboneRoute,
+      fishboneDirection: edge.fishboneDirection,
       sourceUuid: edge.source.uuid,
       targetUuid: edge.target.uuid,
       box,
@@ -69,6 +72,8 @@ export namespace EdgeCollisionBoxGetter {
   }
 
   function computeCollisionBox(edge: LineEdge): CollisionBox {
+    const fishboneLines = edge.fishboneLines;
+    if (fishboneLines) return new CollisionBox(fishboneLines);
     if (edge.source.uuid === edge.target.uuid) {
       // 是一个自环，碰撞箱是圆形
       const sourceEntityRect = edge.source.collisionBox.getRectangle();
@@ -114,41 +119,7 @@ export namespace EdgeCollisionBoxGetter {
       curve.end = curve.end.subtract(curve.endDirection.normalize().multiply(size / -2));
       return new CollisionBox([curve]);
     } else {
-      const { line, sourceRate, targetRate } = edge.bodyLineGeometry;
-      const { start, end } = line;
-      const lineDirection = end.subtract(start).normalize();
-
-      const startDirection = (() => {
-        if (edge.source instanceof ConnectPoint) return Vector.getZero();
-        const fromRate = Edge.getNormalVectorByRate(sourceRate);
-        if (fromRate !== null) return fromRate;
-        const sourceRect = edge.source.collisionBox.getRectangle();
-        const isExact =
-          (edge.source instanceof ImageNode || edge.source.constructor.name === "ReferenceBlockNode") &&
-          start.x !== sourceRect.left &&
-          start.x !== sourceRect.right &&
-          start.y !== sourceRect.top &&
-          start.y !== sourceRect.bottom;
-        return isExact ? lineDirection : sourceRect.getNormalVectorAt(start);
-      })();
-
-      const endDirection = (() => {
-        if (edge.target instanceof ConnectPoint) return Vector.getZero();
-        const toRate = Edge.getNormalVectorByRate(targetRate);
-        if (toRate !== null) return toRate;
-        const targetRect = edge.target.collisionBox.getRectangle();
-        const isExact =
-          (edge.target instanceof ImageNode || edge.target.constructor.name === "ReferenceBlockNode") &&
-          end.x !== targetRect.left &&
-          end.x !== targetRect.right &&
-          end.y !== targetRect.top &&
-          end.y !== targetRect.bottom;
-        return isExact ? lineDirection.multiply(-1) : targetRect.getNormalVectorAt(end);
-      })();
-
-      const curve = new SymmetryCurve(start, startDirection, end, endDirection);
-      curve.end = end.add(endDirection.multiply(15 / 2));
-      return new CollisionBox([curve]);
+      return new CollisionBox([edge.getNormalCurve()]);
     }
   }
 

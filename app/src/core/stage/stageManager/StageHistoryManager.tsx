@@ -389,6 +389,7 @@ export class HistoryManager {
   private pendingStep = false;
 
   constructor(private readonly project: Project) {
+    project.autoLayout?.resetDiagramTracking?.(true);
     this.memoryEfficient = new HistorymanagerMemoryEfficient(project);
     this.timeEfficient = new HistoryManagerTimeEfficient(project);
 
@@ -412,8 +413,9 @@ export class HistoryManager {
   public recordStep(): void {
     if (this.batchDepth > 0) {
       this.pendingStep = true;
-    } else if (this.currentManager.recordStep()) {
-      this.project.emit("stage-commit");
+    } else {
+      this.project.autoLayout?.reflowDiagrams?.();
+      if (this.currentManager.recordStep()) this.project.emit("stage-commit");
     }
   }
 
@@ -436,6 +438,7 @@ export class HistoryManager {
    */
   public undo(): void {
     this.currentManager.undo();
+    this.project.autoLayout?.resetDiagramTracking?.();
   }
 
   /**
@@ -443,6 +446,7 @@ export class HistoryManager {
    */
   public redo(): void {
     this.currentManager.redo();
+    this.project.autoLayout?.resetDiagramTracking?.();
   }
 
   /**
@@ -459,6 +463,7 @@ export class HistoryManager {
    */
   public clearHistory(): void {
     this.currentManager.clearHistory();
+    this.project.autoLayout?.resetDiagramTracking?.();
   }
 
   /**

@@ -1,5 +1,6 @@
 import { Vector } from "@graphif/data-structures";
 import { Rectangle, SymmetryCurve } from "@graphif/shapes";
+import { Direction } from "@/types/directions";
 
 type Links = ReadonlyMap<string, ReadonlySet<string>>;
 type Rectangles = ReadonlyMap<string, Rectangle>;
@@ -84,10 +85,11 @@ export function layoutVerticalMindMap(
   placements: Map<string, Rectangle>,
   fanParents: Map<string, MindMapBranch>,
   depthOffset: number,
+  spacingScale = 1,
 ) {
   // 枝条错落的幅度独立于节点间距，避免加宽间距时把深枝推得过远。
-  const fanStep = 32;
-  const depthGap = mindMapSpacing.verticalLevels;
+  const fanStep = 32 * spacingScale;
+  const depthGap = mindMapSpacing.verticalLevels * spacingScale;
   const layouts = new Map<string, { width: number; height: number; levels: number; offsets: Map<string, Vector> }>();
   const nodes = [rootId, ...ordered];
   const depths = new Map([[rootId, depthOffset]]);
@@ -97,7 +99,7 @@ export function layoutVerticalMindMap(
   for (const id of [...nodes].reverse()) {
     const rectangle = rectangles.get(id)!;
     const siblings = id === rootId ? roots : children.get(id)!;
-    const gap = mindMapSpacing.branches * mindMapDepthScale(depths.get(id)!);
+    const gap = mindMapSpacing.branches * spacingScale * mindMapDepthScale(depths.get(id)!);
     const offsets = new Map<string, Vector>();
     let width = rectangle.width;
     let height = rectangle.height;
@@ -196,6 +198,147 @@ export function layoutVerticalMindMap(
       placements.set(child, new Rectangle(new Vector(x, y), rectangle.size));
     }
   }
+}
+
+export type FishboneRoute = "spine" | "rib" | "twig";
+
+export function fishboneAxisPoint(point: Vector, direction: Direction): Vector {
+  if (direction === Direction.Down) return new Vector(point.y, point.x);
+  if (direction === Direction.Up) return new Vector(-point.y, -point.x);
+  if (direction === Direction.Left) return new Vector(-point.x, point.y);
+  return point;
+}
+
+export function fishboneAxisRectangle(rect: Rectangle, direction: Direction): Rectangle {
+  if (direction === Direction.Right) return rect;
+  const a = fishboneAxisPoint(rect.leftTop, direction);
+  const b = fishboneAxisPoint(rect.rightBottom, direction);
+  return new Rectangle(
+    new Vector(Math.min(a.x, b.x), Math.min(a.y, b.y)),
+    new Vector(Math.abs(a.x - b.x), Math.abs(a.y - b.y)),
+  );
+}
+
+export function layoutFishboneTree(
+  rectangles: Rectangles,
+  incoming: Links,
+  outgoing: Links,
+  routes: Map<string, FishboneRoute>,
+  directions: Map<string, Direction>,
+  sourceEdgeWidths: ReadonlyMap<string, number>,
+  horizontalRibs?: ReadonlySet<string>,
+): Map<string, Rectangle> | undefined {
+  const roots = [...rectangles.keys()].filter((id) => incoming.get(id)!.size === 0);
+  if (roots.length !== 1 || [...rectangles.keys()].some((id) => incoming.get(id)!.size > 1)) return;
+  const [root] = roots;
+  const ordered = [root];
+  for (const id of ordered) {
+    for (const child of outgoing.get(id)!) ordered.push(child);
+  }
+  if (ordered.length !== rectangles.size) return;
+
+  const rowGap = 24;
+  const columnGap = 64;
+  const spineGap = 48;
+  // 箭头随起点字号变大，给最长的三角箭头和它后面的线段留出空间。
+  const branchGap = Math.max(spineGap, 16 * ((sourceEdgeWidths.get(root) ?? 2) + 1));
+  const placements = new Map([[root, rectangles.get(root)!]]);
+  for (const direction of [Direction.Right, Direction.Left, Direction.Down, Direction.Up]) {
+    const ribs = [...outgoing.get(root)!].filter((id) => (directions.get(id) ?? Direction.Right) === direction);
+    if (!ribs.length) continue;
+    const sizeInAxis = (id: string) => fishboneAxisRectangle(rectangles.get(id)!, direction);
+    const heightsInAxis = new Map<string, number>();
+    const nodes = [...ribs];
+    for (const id of nodes) nodes.push(...outgoing.get(id)!);
+    for (const id of nodes.reverse()) {
+      const childrenHeight = [...outgoing.get(id)!].reduce((sum, child) => sum + heightsInAxis.get(child)! + rowGap, 0);
+      heightsInAxis.set(id, Math.max(sizeInAxis(id).height, childrenHeight - rowGap));
+    }
+    const head = sizeInAxis(root);
+    const start = [...placements.values()].reduce(
+      (right, rect) => Math.max(right, fishboneAxisRectangle(rect, direction).right),
+      head.right,
+    );
+    const nextLeft = [start + columnGap, start + columnGap];
+    let lastTap = start;
+    for (const [index, rib] of ribs.entries()) {
+      const side = index % 2;
+      const sign = side === 0 ? -1 : 1;
+      const ribRect = sizeInAxis(rib);
+      let left = Math.max(nextLeft[side], lastTap + spineGap - ribRect.width / 2);
+      const isVertical = direction === Direction.Down || direction === Direction.Up;
+      routes.set(rib, "spine");
+      directions.set(rib, direction);
+      if (isVertical && horizontalRibs?.has(rib) && outgoing.get(rib)!.size) {
+        const parallel = layoutParallelFishbone(
+          rib,
+          sign,
+          direction,
+          rectangles,
+          outgoing,
+          routes,
+          directions,
+          sourceEdgeWidths,
+        );
+        const bounds = Rectangle.getBoundingRectangle([...parallel.values()]);
+        const occupied = fishboneAxisRectangle(bounds, direction);
+        // 先预留横向子鱼骨的垂直跨度，再摆放同侧的下一根分支。
+        left = Math.max(left, nextLeft[side] + ribRect.left - occupied.left);
+        const top = head.center.y + (sign > 0 ? branchGap : -branchGap - ribRect.height);
+        const shift = fishboneAxisPoint(new Vector(left - ribRect.left, top - ribRect.top), direction);
+        for (const [id, rect] of parallel) {
+          placements.set(id, new Rectangle(rect.location.add(shift), rect.size));
+        }
+        lastTap = left + ribRect.width / 2;
+        nextLeft[side] = occupied.right + left - ribRect.left + columnGap;
+        continue;
+      }
+
+      lastTap = left + ribRect.width / 2;
+      const pending = [{ id: rib, left, distance: branchGap }];
+      let right = left;
+      for (const item of pending) {
+        const rect = sizeInAxis(item.id);
+        const isRib = item.id === rib;
+        const height = isRib ? rect.height : heightsInAxis.get(item.id)!;
+        const centerY = head.center.y + sign * (item.distance + height / 2);
+        const placed = new Rectangle(new Vector(item.left, centerY - rect.height / 2), rect.size);
+        placements.set(item.id, fishboneAxisRectangle(placed, direction));
+        directions.set(item.id, direction);
+        right = Math.max(right, placed.right);
+
+        let distance = item.distance + (isRib ? height + rowGap : 0);
+        for (const child of outgoing.get(item.id)!) {
+          routes.set(child, isRib ? "rib" : "twig");
+          pending.push({ id: child, left: placed.right + columnGap, distance });
+          distance += heightsInAxis.get(child)! + rowGap;
+        }
+      }
+      nextLeft[side] = right + columnGap;
+    }
+  }
+  return placements;
+}
+
+function layoutParallelFishbone(
+  root: string,
+  side: number,
+  axis: Direction,
+  rectangles: Rectangles,
+  outgoing: Links,
+  routes: Map<string, FishboneRoute>,
+  directions: Map<string, Direction>,
+  sourceEdgeWidths: ReadonlyMap<string, number>,
+) {
+  const bounds = new Map<string, Rectangle>();
+  const incoming = new Map([[root, new Set<string>()]]);
+  for (const id of incoming.keys()) {
+    bounds.set(id, rectangles.get(id)!);
+    for (const child of outgoing.get(id)!) incoming.set(child, new Set([id]));
+  }
+  const left = axis === Direction.Down ? side < 0 : side > 0;
+  for (const child of outgoing.get(root)!) directions.set(child, left ? Direction.Left : Direction.Right);
+  return layoutFishboneTree(bounds, incoming, outgoing, routes, directions, sourceEdgeWidths)!;
 }
 
 function getDirectedOrder(rectangles: Rectangles, incoming: Links): string[] {

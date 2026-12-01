@@ -105,9 +105,10 @@ export class UrlNode extends ConnectableEntity {
       url = "",
       collisionBox = new CollisionBox([new Rectangle(Vector.getZero(), new Vector(UrlNode.width, UrlNode.height))]),
       color = Color.Transparent,
+      diagramLayout = undefined as ConnectableEntity["diagramLayout"],
     },
   ) {
-    super();
+    super(diagramLayout);
     this.uuid = uuid;
     this.details = details;
     this.title = title;

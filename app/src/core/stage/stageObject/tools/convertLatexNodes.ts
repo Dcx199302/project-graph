@@ -30,6 +30,7 @@ export function convertLatexNodes(
       details: node.details,
       latexSource,
       fontScaleLevel: node.fontScaleLevel,
+      diagramLayout: node.diagramLayout,
       collisionBox: new CollisionBox([node.collisionBox.getRectangle().clone()]),
     });
     replacement.isSelected = node.isSelected;

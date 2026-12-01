@@ -73,6 +73,8 @@ canvasToolbar:
   layoutError:
     notTree: Pilih satu pohon dengan satu akar dan satu induk per simpul anak
     changed: Pilihan atau graf berubah selama penataan. Terapkan tata letak lagi.
+    noWeightedTree: Pilih simpul awal dengan koneksi keluar atau beberapa simpul yang terhubung oleh garis berarah
+    noFishbone: Pilih simpul akar yang memiliki anak atau beberapa simpul yang saling terhubung
   actions:
     createTextNodeFromCameraLocation: Tambah di tengah
     createTextNodeFromMouseLocation: Tambah di kursor
@@ -94,6 +96,8 @@ canvasToolbar:
     layoutToTightSquareDeep: Kisi rekursif
     dagGraphAdjust: Tata letak DAG
     packEntityToSection: Kelompokkan
+    weightedTreeLayout: Tata letak berbobot
+    fishboneLayout: Diagram tulang ikan
     textNodeToSection: Ubah jadi bagian
     unpackEntityFromSection: Bongkar
     folderSection: Lipat/Buka

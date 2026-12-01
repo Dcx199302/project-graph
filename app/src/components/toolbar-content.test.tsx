@@ -159,6 +159,11 @@ beforeEach(async () => {
   project = {
     stageManager: { getSelectionSummary: () => String(selected) },
     rectangleSelect: { getRectangle: () => null },
+    layoutManager: {
+      layoutSelectedWeightedTree: vi.fn(() => true),
+      layoutSelectedFishbone: vi.fn(() => true),
+      isSelectedFishbone: vi.fn(() => false),
+    },
     canvas: { element: document.createElement("canvas") },
     historyManager: { canUndo: false, canRedo: false },
     controller: {
@@ -408,7 +413,7 @@ it("toggles drawing once per P press and preserves longer shortcuts beginning wi
   }
 });
 
-it("puts Group after Jump To and moves the Organize actions into More", async () => {
+it("puts Weighted Layout after Group and moves the Organize actions into More", async () => {
   const saved = {
     [packBinding.id]: { key: "h", isEnabled: true },
     [twinBinding.id]: { key: "S-y", isEnabled: true },
@@ -424,12 +429,16 @@ it("puts Group after Jump To and moves the Organize actions into More", async ()
   expect(button("drag").querySelector("kbd")?.textContent).toBe("h");
 
   const packButton = button("keyBinds:packEntityToSection.title");
+  const weightedLayoutButton = button("actions.weightedTreeLayout");
   const toolbar = container.querySelector('[role="toolbar"]')!;
-  expect([...toolbar.querySelectorAll("button")].slice(2, 5)).toEqual([
+  expect([...toolbar.querySelectorAll("button")].slice(2, 6)).toEqual([
     button("draw"),
     button("keyBinds:jumpToSelectedEntities.title"),
     packButton,
+    weightedLayoutButton,
   ]);
+  await act(async () => weightedLayoutButton.click());
+  expect(project.layoutManager.layoutSelectedWeightedTree).toHaveBeenCalledOnce();
   expect(packButton.querySelector("kbd")?.textContent).toBe("g");
   expect(packButton.disabled).toBe(true);
   expect(button("organize")).toBeNull();
@@ -855,6 +864,24 @@ it("keeps tidy tree layout under More", async () => {
   expect(tree.querySelector("svg.lucide-list-tree")).not.toBeNull();
   await act(async () => tree.click());
   expect(tidyTree).toHaveBeenCalledExactlyOnceWith(project, "toolbar");
+});
+
+it("runs Fishbone Diagram from the Layout menu", async () => {
+  await render();
+  await act(async () => button("layout").click());
+  const fishbone = [...panel("layout")!.querySelectorAll("button")].find(
+    (action) => action.textContent === "canvasToolbar:actions.fishboneLayout",
+  )!;
+  expect(fishbone.querySelector("svg.lucide-fish-symbol")).not.toBeNull();
+  expect(fishbone.getAttribute("aria-pressed")).toBe("false");
+  await act(async () => fishbone.click());
+  expect(project.layoutManager.layoutSelectedFishbone).toHaveBeenCalledOnce();
+  expect(panel("layout")).toBeNull();
+  vi.mocked(project.layoutManager.isSelectedFishbone).mockReturnValue(true);
+  await act(async () => button("layout").click());
+  expect(panel("layout")!.querySelector('button[aria-pressed="true"]')?.textContent).toBe(
+    "canvasToolbar:actions.fishboneLayout",
+  );
 });
 
 it("shows both font-size controls and their shortcuts under More", async () => {

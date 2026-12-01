@@ -76,10 +76,11 @@ export class ConnectPoint extends ConnectableEntity {
         new Rectangle(Vector.getZero(), Vector.same(ConnectPoint.CONNECT_POINT_SHRINK_RADIUS * 2)),
       ]),
       details = [],
+      diagramLayout = undefined as ConnectableEntity["diagramLayout"],
     },
     public unknown = false,
   ) {
-    super();
+    super(diagramLayout);
     this.uuid = uuid;
     this.collisionBox = collisionBox;
     this.details = details;

@@ -44,7 +44,7 @@ export class CopyEngine {
    * 将当前选中的节点复制到虚拟粘贴板
    * 也要将选中的部分复制到系统粘贴板
    */
-  async copy() {
+  async copy(clearSelection = true) {
     // 获取所有选中的实体，不能包含关系
     const selectedEntities = this.project.stageManager.getSelectedEntities();
     if (selectedEntities.length === 0) {
@@ -89,7 +89,7 @@ export class CopyEngine {
       }
     }
     // 最后清空所有选择
-    this.project.stageManager.clearSelectAll();
+    if (clearSelection) this.project.stageManager.clearSelectAll();
   }
 
   /**
@@ -246,6 +246,7 @@ export class CopyEngine {
 
     // 清空虚拟粘贴板
     VirtualClipboard.clear(); // TODO: 先暂时清空吧。连续两次ctrl + v会导致重叠问题，待排查
+    this.project.historyManager.recordStep();
   }
 
   /**
@@ -253,7 +254,7 @@ export class CopyEngine {
    * 复制，然后删除选中的舞台对象
    */
   async cut() {
-    await this.copy();
+    await this.copy(false);
     this.project.stageManager.deleteSelectedStageObjects();
   }
 

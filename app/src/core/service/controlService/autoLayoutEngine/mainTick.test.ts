@@ -543,37 +543,29 @@ describe("fishbone layout", () => {
     expect(project.historyManager.recordStep).toHaveBeenCalledOnce();
   });
 
-  it("alternates entire rib groups below, above and below even if every branch starts below the spine", () => {
-    const root = createEntity("root", 0, 140, 260, 50);
-    const jsx = createEntity("jsx", 500, 140, 80, 50);
-    const component = createEntity("component", 800, 140, 160, 50);
-    const props = createEntity("props", 1200, 140, 120, 50);
-    const siblings = Array.from({ length: 6 }, (_, index) =>
-      createEntity(`rib${index}`, -300 - index * 50, 250 + index * 75, 80 + index * 31, 35 + index * 6),
-    );
-    const taxonomy = createEntity("taxonomy", 600, 260, 120, 45);
-    const state = createEntity("state", 1000, 250, 80, 50);
-    const event = createEntity("ui-event", 1000, 320, 100, 50);
-    const nodes = [root, jsx, component, props, ...siblings, taxonomy, state, event];
-    for (const node of nodes) Object.defineProperty(node, "clipConnectionToBoundary", { value: true });
+  it("keeps the root on the left and alternates branches along a shared horizontal spine", () => {
+    const root = createEntity("root", 0, 140, 160, 50);
+    const first = createEntity("first", 100, 200, 80, 50);
+    const second = createEntity("second", 200, 250, 160, 80);
+    const third = createEntity("third", 300, 300, 120, 50);
+    const detail = createEntity("detail", 100, 350, 110, 52);
+    const sibling = createEntity("sibling", 100, 410, 80, 45);
+    const leaf = createEntity("leaf", 100, 480, 300, 60);
+    const isolated = createEntity("isolated", 100, 0, 80, 45);
+    const nodes = [first, leaf, second, detail, sibling, root, third, isolated];
     const project = createMindMapProject([]);
-    const connect = (from: ConnectableEntity, to: ConnectableEntity, sourceRectangleRate?: Vector) =>
-      new LineEdge(project, { associationList: [from, to], sourceRectangleRate });
-    const branchEdges = [
-      ...siblings.map((node) => connect(root, node)),
-      connect(jsx, taxonomy),
-      connect(component, state),
-      connect(component, event),
-    ];
+    const connect = (from: ConnectableEntity, to: ConnectableEntity) =>
+      new LineEdge(project, { associationList: [from, to] });
+    const spineEdges = [connect(root, first), connect(root, second), connect(root, third)];
+    const rib = connect(first, detail);
+    const twig = connect(detail, leaf);
     const external = createEntity("unselected", 2000, 50, 100, 40);
     const externalEdge = connect(root, external);
-    const customPort = new Vector(0.5, 0.01);
-    const mainEdge = connect(jsx, component, customPort);
     vi.spyOn(project.stageManager, "getEdges").mockReturnValue([
-      connect(root, jsx),
-      mainEdge,
-      connect(component, props),
-      ...branchEdges,
+      ...spineEdges,
+      rib,
+      connect(first, sibling),
+      twig,
       externalEdge,
     ]);
     const layout = new AutoLayout(project);
@@ -581,31 +573,28 @@ describe("fishbone layout", () => {
 
     expect(layout.autoLayoutGraph(nodes, "fishbone")).toBe(true);
     const rect = (node: ConnectableEntity) => node.collisionBox.getRectangle();
-    expect(new Set(siblings.map((node) => rect(node).left)).size).toBe(1);
-    for (const [index, box] of siblings.map(rect).entries()) {
-      expect(box.top).toBeGreaterThan(rect(root).bottom);
-      expect(box.right).toBeLessThan(rect(jsx).left);
-      if (index > 0) expect(rect(siblings[index - 1]).bottom).toBeLessThan(box.top);
-    }
-    expect(rect(taxonomy).bottom).toBeLessThan(rect(jsx).top);
-    expect(rect(state).top).toBeGreaterThan(rect(component).bottom);
-    expect(rect(event).top).toBeGreaterThan(rect(state).bottom);
-    expect(rect(state).left).toBe(rect(event).left);
-    for (const edge of branchEdges) {
+    expect(root.moveTo).not.toHaveBeenCalled();
+    expect(isolated.moveTo).not.toHaveBeenCalled();
+    expect(rect(first).bottom).toBeLessThan(rect(root).center.y);
+    expect(rect(second).top).toBeGreaterThan(rect(root).center.y);
+    expect(rect(third).bottom).toBeLessThan(rect(root).center.y);
+    expect(rect(second).center.x).toBeGreaterThan(rect(first).center.x);
+    expect(rect(detail).left).toBe(rect(sibling).left);
+    expect(rect(detail).left).toBeGreaterThan(rect(first).right);
+    expect(rect(sibling).bottom).toBeLessThan(rect(detail).top);
+    expect(rect(third).left).toBeGreaterThan(rect(leaf).right);
+    for (const edge of spineEdges) {
       expect(edge.graphLayout).toBe("fishbone");
-      const { start, end } = edge.bodyLine;
-      expect(start).toEqual(rect(edge.source).rightCenter);
-      expect(end).toEqual(rect(edge.target).leftCenter);
-      const startDirection = Edge.getNormalVectorByRate(edge.sourceRectangleRate)!;
-      const endDirection = Edge.getNormalVectorByRate(edge.targetRectangleRate)!;
-      const { ctrlPt1, ctrlPt2 } = new SymmetryCurve(start, startDirection, end, endDirection).bezier;
-      expect(ctrlPt1.x).toBeGreaterThan(start.x);
-      expect(ctrlPt1.x).toBeLessThanOrEqual(ctrlPt2.x);
-      expect(ctrlPt2.x).toBeLessThan(end.x);
+      expect(edge.fishboneRoute).toBe("spine");
+      const [spine, branch] = edge.fishboneLines!;
+      expect(spine.start).toEqual(rect(root).rightCenter);
+      expect(spine.end).toEqual(new Vector(rect(edge.target).center.x, rect(root).center.y));
+      expect(branch.start).toEqual(spine.end);
     }
-    expect(mainEdge.sourceRectangleRate).toEqual(customPort);
+    expect(rib.fishboneLines?.[0].start).toEqual(rect(first).topCenter);
+    expect(rib.fishboneLines?.at(-1)?.end).toEqual(rect(detail).leftCenter);
+    expect(twig.fishboneLines?.[0].start).toEqual(rect(detail).rightCenter);
     expect(externalEdge.graphLayout).toBeUndefined();
-    expect(externalEdge.sourceRectangleRate).toEqual(Vector.same(0.5));
     expect(external.moveTo).not.toHaveBeenCalled();
     expect(layout.autoLayoutGraph(nodes, "fishbone")).toBe(true);
     expect(project.historyManager.recordStep).toHaveBeenCalledOnce();

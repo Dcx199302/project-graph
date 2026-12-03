@@ -83,7 +83,8 @@ canvasToolbar:
     notTree: Select one tree with a single root and one parent per child
     changed: The selection or graph changed during layout. Apply the layout again.
     noWeightedTree: Select a starting node with outgoing connections or several nodes connected by directed edges
-    noFishbone: Select a root with children or multiple connected nodes
+    noFishbone: Select any node in a directed tree or select multiple connected nodes
+    noBilateralMindMap: Select any node in a directed tree or select the whole tree
   actions:
     createTextNodeFromCameraLocation: Add at center
     createTextNodeFromMouseLocation: Add at cursor
@@ -109,6 +110,8 @@ canvasToolbar:
     packEntityToSection: Group
     weightedTreeLayout: Weighted Layout
     fishboneLayout: Fishbone Diagram
+    bilateralMindMapLayout: Two-Sided Mind Map
+    toggleDiagramLayout: Click the active layout again to return to free layout
     textNodeToSection: Convert to section
     unpackEntityFromSection: Unpack
     folderSection: Fold/Unfold

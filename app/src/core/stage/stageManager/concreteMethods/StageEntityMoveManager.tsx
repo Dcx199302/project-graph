@@ -50,7 +50,7 @@ export class EntityMoveManager {
       if (
         selected.length === 1 &&
         moved.has(selected[0]) &&
-        this.project.autoLayout?.reorderFishboneOnDrop?.(selected[0])
+        this.project.autoLayout?.reorderDiagramOnDrop?.(selected[0])
       )
         return;
       this.deferDragCollisions(snap);

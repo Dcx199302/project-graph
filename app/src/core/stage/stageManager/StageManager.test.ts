@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Color, Vector } from "@graphif/data-structures";
-import { Rectangle } from "@graphif/shapes";
+import { Line, Rectangle } from "@graphif/shapes";
 
 vi.mock("@/core/Project", () => ({
   Project: class Project {},
@@ -60,6 +60,7 @@ import { KeyboardOnlyTreeEngine } from "@/core/service/controlService/keyboardOn
 import { AutoAlign } from "./concreteMethods/StageAutoAlignManager";
 import { EntityRenderer } from "@/core/render/canvas2d/entityRenderer/EntityRenderer";
 import { EdgeRenderer } from "@/core/render/canvas2d/entityRenderer/edge/EdgeRenderer";
+import { StraightEdgeRenderer } from "@/core/render/canvas2d/entityRenderer/edge/concrete/StraightEdgeRenderer";
 import { SectionRenderer } from "@/core/render/canvas2d/entityRenderer/section/SectionRenderer";
 import { TreeImporter } from "@/core/service/dataGenerateService/stageImportEngine/TreeImporter";
 import { ControllerNodeConnectionClass } from "@/core/service/controlService/controller/concrete/ControllerNodeConnection";
@@ -663,6 +664,355 @@ function createProjectWithHistory() {
   return project;
 }
 
+it("lays out a two-sided mind map with shared elbows and keeps its sides after edits", () => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  const [root, right, left, first, second, last] = [
+    "Root",
+    "Right",
+    "Left",
+    "First\nSecond line",
+    "Second",
+    "Last",
+  ].map((text) => new TextNode(project, { text }));
+  const nodes = [root, right, left, first, second, last];
+  const edges = [
+    lineEdge([root, right]),
+    lineEdge([root, left]),
+    lineEdge([right, first]),
+    lineEdge([right, second]),
+    lineEdge([left, last]),
+  ];
+  root.color = Color.Green;
+  right.color = Color.White;
+  edges[0].color = Color.Red;
+  project.stage.push(...nodes, ...edges);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  root.isSelected = true;
+
+  const layout = new LayoutManager(project);
+  const center = root.rectangle.center;
+  expect(layout.layoutSelectedBilateralMindMap()).toBe(true);
+  expect(layout.isSelectedBilateralMindMap()).toBe(true);
+  expect(root.rectangle.center).toEqual(center);
+  expect(root.color).toEqual(Color.Green);
+  expect(root.fillColor).toEqual(Color.Transparent);
+  expect(right.color).toEqual(Color.White);
+  expect(right.fillColor).toEqual(Color.Transparent);
+  expect(edges[0].color).toEqual(Color.Red);
+  expect(right.rectangle.left).toBeGreaterThan(root.rectangle.right);
+  expect(left.rectangle.right).toBeLessThan(root.rectangle.left);
+  expect(last.rectangle.right).toBeLessThan(left.rectangle.left);
+  expect(first.rectangle.left).toBe(second.rectangle.left);
+  expect(first.rectangle.bottom).toBeLessThan(second.rectangle.top);
+  expect(project.autoLayout.isUnderlinedMindMapTopic(root)).toBe(false);
+  expect(project.autoLayout.isUnderlinedMindMapTopic(right)).toBe(true);
+
+  const [firstPath, secondPath] = edges.slice(2, 4).map((edge) => edge.layoutLines!);
+  expect(firstPath[0].start).toEqual(right.rectangle.rightBottom);
+  expect(firstPath[0].end).toEqual(secondPath[0].end);
+  expect(firstPath.at(-1)!.end).toEqual(first.rectangle.leftBottom);
+  expect(edges[2].collisionBox.isContainsPoint(firstPath[1].midPoint())).toBe(true);
+  expect(edges[1].layoutLines!.at(-1)!.end).toEqual(left.rectangle.rightBottom);
+
+  root.isSelected = false;
+  first.isSelected = true;
+  layout.adjustSelectedFontSize(true);
+  expect(first.rectangle.bottom).toBeLessThan(second.rectangle.top);
+  expect(edges[3].mindMapSide).toBe(Direction.Right);
+
+  project.historyManager.undo();
+  project.historyManager.undo();
+  expect(project.stageManager.getLineEdges().every((edge) => edge.layoutLines === undefined)).toBe(true);
+  expect(project.stageManager.getTextNodes().find((node) => node.uuid === root.uuid)?.fillColor).toEqual(Color.Green);
+  expect(project.stageManager.getTextNodes().find((node) => node.uuid === right.uuid)?.fillColor).toEqual(Color.White);
+  project.historyManager.redo();
+  expect(project.stageManager.getLineEdges()[0].mindMapSide).toBe(Direction.Right);
+  expect(project.stageManager.getLineEdges()[1].mindMapSide).toBe(Direction.Left);
+});
+
+it("routes fixed mind map branches along their underlines and preserves saved endpoints", () => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  const [root, right, branch, leaf] = ["Root", "Right", "插件机制", "store 生命周期钩子"].map(
+    (text) => new TextNode(project, { text }),
+  );
+  branch.color = leaf.color = Color.White;
+  const rightEdge = lineEdge([root, right]);
+  const branchEdge = lineEdge([root, branch]);
+  const fixed = lineEdge([branch, leaf]);
+  const reference = lineEdge([right, leaf]);
+  reference.lineType = "dashed";
+  for (const edge of [rightEdge, fixed, reference]) {
+    edge.sourceRectangleRate = new Vector(0.99, 0.5);
+    edge.targetRectangleRate = new Vector(0.01, 0.5);
+    edge.fixedEndpoints = true;
+  }
+  project.stage.push(root, right, branch, leaf, rightEdge, branchEdge, fixed, reference);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+
+  expect(project.autoLayout.applyManagedDiagram([root, right, branch, leaf], "bilateralMindMap", root)).toBe(true);
+  expect(leaf.rectangle.right).toBeLessThan(branch.rectangle.left);
+  expect(leaf.hasMindMapUnderline).toBe(true);
+  expect(leaf.fillColor).toEqual(Color.Transparent);
+  expect(leaf.color).toEqual(Color.White);
+  expect(rightEdge.layoutLines?.[0].start).toEqual(root.rectangle.rightCenter);
+  expect(rightEdge.layoutLines?.at(-1)?.end).toEqual(right.rectangle.leftBottom);
+  expect(fixed.layoutLines?.[0].start).toEqual(branch.rectangle.leftBottom);
+  expect(fixed.layoutLines?.at(-1)?.end).toEqual(leaf.rectangle.rightBottom);
+  expect(fixed.collisionBox.shapes).toEqual(fixed.layoutLines);
+
+  for (const edge of [fixed, reference]) {
+    expect(edge.sourceRectangleRate).toEqual(new Vector(0.99, 0.5));
+    expect(edge.targetRectangleRate).toEqual(new Vector(0.01, 0.5));
+    expect(edge.fixedEndpoints).toBe(true);
+  }
+  expect(reference.layoutLines).toBeUndefined();
+  expect(reference.getNormalCurve().start).toEqual(right.rectangle.leftCenter);
+  expect(reference.getNormalCurve().end).toEqual(leaf.rectangle.rightCenter);
+
+  expect(project.autoLayout.cancelManagedDiagrams([leaf], "bilateralMindMap")).toBe(true);
+  expect(leaf.fillColor).toEqual(Color.White);
+  expect(leaf.hasMindMapUnderline).toBe(false);
+  expect(fixed.layoutLines).toBeUndefined();
+  expect(fixed.bodyLine.start).toEqual(branch.rectangle.rightCenter);
+
+  project.historyManager.undo();
+  const restored = project.stageManager.getLineEdges().find((edge) => edge.uuid === fixed.uuid);
+  expect(restored?.layoutLines?.at(-1)?.end).toEqual(leaf.rectangle.rightBottom);
+});
+
+it("reorders mind map siblings and moves an entire branch across the root", () => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  const [root, right, left, first, second] = ["Root", "Right", "Left", "First", "Second"].map(
+    (text) => new TextNode(project, { text }),
+  );
+  const nodes = [root, right, left, first, second];
+  const edges = [lineEdge([root, right]), lineEdge([root, left]), lineEdge([right, first]), lineEdge([right, second])];
+  project.stage.push(...nodes, ...edges);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  expect(project.autoLayout.applyManagedDiagram(nodes, "bilateralMindMap", root)).toBe(true);
+  const mover = new EntityMoveManager(project);
+  const dragTo = (node: TextNode, center: Vector) => {
+    for (const item of nodes) item.isSelected = item === node;
+    mover.dragSelectedEntities(center.subtract(node.rectangle.center), false);
+    mover.finishDragging(() => {});
+    project.historyManager.recordStep();
+  };
+  dragTo(second, first.rectangle.center);
+  expect(second.rectangle.bottom).toBeLessThan(first.rectangle.top);
+
+  dragTo(right, left.rectangle.center.add(new Vector(0, -100)));
+  expect(right.rectangle.right).toBeLessThan(root.rectangle.left);
+  expect(right.rectangle.bottom).toBeLessThan(left.rectangle.top);
+  expect(first.rectangle.right).toBeLessThan(right.rectangle.left);
+  expect(second.rectangle.bottom).toBeLessThan(first.rectangle.top);
+  expect(edges[0].mindMapSide).toBe(Direction.Left);
+  expect(edges[0].target).toBe(right);
+  project.historyManager.undo();
+  expect(project.stageManager.getLineEdges()[0].mindMapSide).toBe(Direction.Right);
+  project.historyManager.redo();
+  expect(project.stageManager.getLineEdges()[0].mindMapSide).toBe(Direction.Left);
+});
+
+it.each([false, true])("finds and switches the whole tree from a leaf (starts with fishbone: %s)", (fishboneFirst) => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  const [root, branch, leaf, sibling, unrelated] = ["Root", "Branch", "Leaf", "Sibling", "Unrelated"].map(
+    (text) => new TextNode(project, { text }),
+  );
+  unrelated.moveTo(new Vector(2000, 2000));
+  const unrelatedLocation = unrelated.rectangle.location;
+  const edges = [lineEdge([root, branch]), lineEdge([branch, leaf]), lineEdge([root, sibling])];
+  const dashed = lineEdge([unrelated, leaf]);
+  dashed.lineType = "dashed";
+  project.stage.push(root, branch, leaf, sibling, unrelated, ...edges, dashed);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  leaf.isSelected = true;
+
+  const layout = new LayoutManager(project);
+  for (const fishbone of [fishboneFirst, !fishboneFirst]) {
+    const kind = fishbone ? "fishbone" : "bilateralMindMap";
+    expect(fishbone ? layout.layoutSelectedFishbone() : layout.layoutSelectedBilateralMindMap()).toBe(true);
+    expect(fishbone ? layout.isSelectedFishbone() : layout.isSelectedBilateralMindMap()).toBe(true);
+    expect(root.diagramLayout).toBe(kind);
+    expect(leaf.diagramLayout).toBeUndefined();
+    expect(edges.map((edge) => edge.graphLayout)).toEqual([kind, kind, kind]);
+    expect(dashed.graphLayout).toBeUndefined();
+    expect(unrelated.rectangle.location).toEqual(unrelatedLocation);
+    expect(project.stageManager.getSelectedEntities()).toEqual([leaf]);
+  }
+});
+
+it.each(["fishbone", "bilateralMindMap"] as const)("switches %s to free layout from a child selection", (kind) => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  const root = new TextNode(project, { text: "Root" });
+  const child = new TextNode(project, { text: "Child" });
+  const edge = lineEdge([root, child]);
+  project.stage.push(root, child, edge);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  expect(project.autoLayout.applyManagedDiagram([root, child], kind, root)).toBe(true);
+  const location = child.rectangle.location;
+  child.isSelected = true;
+  expect(new LayoutManager(project).cancelSelectedDiagram(kind)).toBe(true);
+  expect(root.diagramLayout).toBeUndefined();
+  expect(edge.graphLayout).toBeUndefined();
+  expect(edge.layoutLines).toBeUndefined();
+  expect(edge.target).toBe(child);
+  expect(child.rectangle.location).toEqual(location);
+  const newLocation = new Vector(2100, 1600);
+  child.moveTo(newLocation);
+  project.historyManager.recordStep();
+  expect(child.rectangle.location).toEqual(newLocation);
+  project.historyManager.undo();
+  project.historyManager.undo();
+  expect(project.stageManager.getLineEdges()[0].graphLayout).toBe(kind);
+});
+
+it.each(["fishbone", "bilateralMindMap"] as const)("keeps nested %s layouts independent across group links", (kind) => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  const [root, topic, leaf, tail] = ["Router", "Nested routes", "Children", "Guards"].map(
+    (text) => new TextNode(project, { text }),
+  );
+  topic.moveTo(new Vector(300, 0));
+  leaf.moveTo(new Vector(450, 100));
+  tail.moveTo(new Vector(800, 0));
+  const group = new Section(project, { children: [topic, leaf] });
+  const outer = new Section(project, { children: [root, group, tail] });
+  const incoming = lineEdge([root, topic]);
+  incoming.mindMapSide = Direction.Left;
+  const internal = lineEdge([topic, leaf]);
+  const outgoing = lineEdge([leaf, tail]);
+  project.stage.push(outer, group, root, topic, leaf, tail, incoming, internal, outgoing);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+
+  const layout = new LayoutManager(project);
+  const apply = () => (kind === "fishbone" ? layout.layoutSelectedFishbone() : layout.layoutSelectedBilateralMindMap());
+  const isActive = () => (kind === "fishbone" ? layout.isSelectedFishbone() : layout.isSelectedBilateralMindMap());
+  root.isSelected = true;
+  expect(apply()).toBe(true);
+  expect(incoming.layoutEndpoints).toEqual([root, group]);
+  expect(outgoing.layoutEndpoints).toEqual([group, tail]);
+  expect(project.autoLayout.getPreservedLayout(group)).toBe(kind);
+
+  root.isSelected = false;
+  topic.isSelected = true;
+  expect(isActive()).toBe(false);
+  expect(project.autoLayout.getPreservedLayout(topic)).toBeUndefined();
+  expect(project.autoLayout.getPreservedLayout(leaf)).toBeUndefined();
+  expect(layout.cancelSelectedDiagram(kind)).toBe(false);
+  expect(internal.graphLayout).toBeUndefined();
+
+  expect(apply()).toBe(true);
+  expect(isActive()).toBe(true);
+  expect(topic.diagramLayout).toBe(kind);
+  expect(internal.graphLayout).toBe(kind);
+  expect(root.diagramLayout).toBe(kind);
+  if (kind === "bilateralMindMap") {
+    expect(incoming.mindMapSide).toBe(Direction.Left);
+    expect(new KeyboardOnlyTreeEngine(project).getNodePreDirection(topic)).toBe("right");
+  }
+
+  expect(layout.cancelSelectedDiagram(kind)).toBe(true);
+  expect(isActive()).toBe(false);
+  expect(internal.graphLayout).toBeUndefined();
+  expect(incoming.graphLayout).toBe(kind);
+  expect(outgoing.graphLayout).toBe(kind);
+  expect(incoming.target).toBe(topic);
+  expect(outgoing.source).toBe(leaf);
+  expect(root.diagramLayout).toBe(kind);
+});
+
+it.each(["root", "leaf", "group"] as const)("reflows the outer fishbone for an inner %s", (selection) => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  const [root, neighbor, opposite, topic, first, second, other, trailing] = [
+    "Routing",
+    "Core API",
+    "Modes",
+    "Nested routes",
+    "Children",
+    "Lazy loading",
+    "Route parameters",
+    "Guards",
+  ].map((text) => new TextNode(project, { text }));
+  const group = new Section(project, { text: "Nested routes", children: [topic, first, second] });
+  const outerEdges = [neighbor, opposite, topic, other, trailing].map((node) => lineEdge([root, node]));
+  const innerEdges = [lineEdge([topic, first]), lineEdge([topic, second])];
+  project.stage.push(
+    root,
+    neighbor,
+    opposite,
+    topic,
+    first,
+    second,
+    other,
+    trailing,
+    group,
+    ...outerEdges,
+    ...innerEdges,
+  );
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+
+  root.isSelected = true;
+  const layout = new LayoutManager(project);
+  expect(layout.layoutSelectedFishbone()).toBe(true);
+  const originalRoot = root.rectangle.location;
+  const originalGroup = group.rectangle.clone();
+  const originalTrailing = trailing.rectangle.left;
+  root.isSelected = false;
+  ({ root: topic, leaf: first, group })[selection].isSelected = true;
+
+  expect(layout.layoutSelectedBilateralMindMap()).toBe(true);
+  expect(root.diagramLayout).toBe("fishbone");
+  expect(topic.diagramLayout).toBe("bilateralMindMap");
+  expect(project.autoLayout.isInFishboneDiagram(group)).toBe(true);
+  expect(innerEdges.every((edge) => edge.graphLayout === "bilateralMindMap")).toBe(true);
+  expect(outerEdges[2].layoutEndpoints).toEqual([root, group]);
+  expect(outerEdges[2].target).toBe(topic);
+  expect(group.rectangle.width).toBeGreaterThan(originalGroup.width);
+  expect(group.rectangle.left).toBeGreaterThan(neighbor.rectangle.right);
+  expect(trailing.rectangle.left).toBeGreaterThan(group.rectangle.right);
+  expect(trailing.rectangle.left).toBeGreaterThan(originalTrailing);
+  expect(root.rectangle.location).toEqual(originalRoot);
+
+  const after = trailing.rectangle.left;
+  first.setFontScaleLevel(6);
+  project.historyManager.recordStep();
+  expect(trailing.rectangle.left).toBeGreaterThan(after);
+  expect(trailing.rectangle.left).toBeGreaterThan(group.rectangle.right);
+
+  project.historyManager.undo();
+  project.historyManager.undo();
+  expect(project.stageManager.get(trailing.uuid)?.collisionBox.getRectangle().left).toBeCloseTo(originalTrailing);
+  expect(
+    project.stageManager.getLineEdges().find((edge) => edge.uuid === innerEdges[0].uuid)?.graphLayout,
+  ).toBeUndefined();
+  project.historyManager.redo();
+  const restoredGroup = project.stageManager.get(group.uuid) as Section;
+  const unrelated = new TextNode(project, { text: "Unconnected" });
+  unrelated.moveTo(restoredGroup.rectangle.center);
+  project.stage.push(unrelated);
+  restoredGroup.children.push(unrelated);
+  project.stageManager.updateReferences();
+  restoredGroup.isSelected = true;
+  expect(layout.isSelectedBilateralMindMap()).toBe(true);
+  expect(layout.cancelSelectedDiagram("bilateralMindMap")).toBe(true);
+  const restoredEdges = project.stageManager.getLineEdges();
+  expect(restoredEdges.find((edge) => edge.uuid === outerEdges[2].uuid)?.graphLayout).toBe("fishbone");
+  expect(restoredEdges.find((edge) => edge.uuid === innerEdges[0].uuid)?.graphLayout).toBeUndefined();
+});
+
 it("reflows fishbone edits in one undo step and frees a disconnected subtree", () => {
   const project = createProjectWithHistory();
   project.autoLayout = new AutoLayout(project);
@@ -766,6 +1116,113 @@ it.each([Direction.Right, Direction.Down])("preserves alternating sides while re
   project.historyManager.redo();
   project.historyManager.redo();
   expect(project.stageManager.getLineEdges().map((edge) => edge.fishboneOrder)).toEqual([3, 1, 0, 2]);
+});
+
+it("routes an outer fishbone to the visible group while keeping its nested target", () => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  const root = new TextNode(project, { text: "Root" });
+  const member = new TextNode(project, { text: "Member" });
+  const accessory = new TextNode(project, { text: "Accessory" });
+  accessory.moveTo(new Vector(250, 120));
+  const inner = new Section(project, { children: [member] });
+  const group = new Section(project, { children: [inner, accessory] });
+  const edge = new LineEdge(project, {
+    associationList: [root, member],
+    sourceRectangleRate: new Vector(0.5, 0.99),
+  });
+  project.stage.push(root, group, inner, member, accessory, edge);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  expect(project.autoLayout.applyFishbone([root, member], root)).toBe(true);
+
+  const renderNormalState = vi.fn();
+  const getNormalStageSvg = vi.fn();
+  const getCuttingEffects = vi.fn();
+  Object.assign(project, {
+    renderer: { frameIndex: 0 },
+    straightEdgeRenderer: { renderNormalState, getNormalStageSvg, getCuttingEffects },
+  });
+  const renderer = new EdgeRenderer(project);
+  const lines = edge.fishboneLines!;
+  expect(edge.target).toBe(member);
+  expect(edge.layoutEndpoints).toEqual([root, group]);
+  expect(lines[0].start).toEqual(root.rectangle.bottomCenter);
+  expect(lines[0].end.x).toBe(root.rectangle.center.x);
+  expect(lines.at(-1)!.end).toEqual(group.rectangle.rightCenter);
+  const tap = lines[0].end;
+  const cut = new Line(tap.add(new Vector(-10, -10)), tap.add(new Vector(10, -10)));
+  expect(edge.collisionBox.isContainsPoint(lines.at(-1)!.midPoint())).toBe(true);
+  expect(edge.collisionBox.isIntersectsWithLine(cut)).toBe(true);
+
+  vi.spyOn(project.sectionMethods, "isSectionBigTitleActive").mockImplementation((section) => section === group);
+  expect(project.sectionMethods.isAssociationCoveredByBigTitleSection(edge)).toBe(false);
+  expect(project.stageManager.isAssociationOnLocation(lines.at(-1)!.midPoint())).toBe(true);
+  renderer.renderLineEdge(edge);
+  renderer.getEdgeSvg(edge);
+  renderer.getCuttingEffects(edge);
+  for (const method of [renderNormalState, getNormalStageSvg, getCuttingEffects]) {
+    expect(method).toHaveBeenCalledExactlyOnceWith(edge, lines);
+  }
+
+  const previousBox = edge.collisionBox;
+  const previousBodyLine = edge.bodyLine;
+  accessory.moveTo(accessory.rectangle.location.add(new Vector(0, 120)));
+  expect(edge.bodyLine).toBe(previousBodyLine);
+  expect(edge.collisionBox).not.toBe(previousBox);
+  expect(edge.fishboneLines!.at(-1)!.end).toEqual(group.rectangle.rightCenter);
+
+  group.isCollapsed = true;
+  project.stageManager.updateReferences();
+  expect(member.isHiddenBySectionCollapse).toBe(true);
+  expect(renderer.getEdgeView(edge)).toBe(edge);
+  const endpoint = edge.fishboneLines!.at(-1)!.end;
+  expect(endpoint).toEqual(group.collisionBox.getRectangle().rightCenter);
+});
+
+it.each(["left", "right", "group", "hollow triangle"])("renders a complete fishbone arrow at %s", (targetType) => {
+  const project = createProjectWithHistory();
+  const source = new TextNode(project, { text: "Root" });
+  source.setFontScaleLevel(2);
+  const target = new TextNode(project, { text: "Topic" });
+  target.moveTo(new Vector(targetType === "left" ? -500 : 500, 100));
+  const group = targetType === "group" ? new Section(project, { children: [target] }) : undefined;
+  const hollow = targetType === "hollow triangle";
+  const edge = new LineEdge(project, {
+    associationList: [source, target],
+    graphLayout: "fishbone",
+    fishboneRoute: "twig",
+    fishboneDirection: targetType === "left" ? Direction.Left : Direction.Right,
+    arrowType: hollow ? "hollow-triangle" : "default",
+  });
+  project.stage.push(source, target, edge);
+  if (group) project.stage.push(group);
+  project.stageManager.updateReferences();
+
+  const drawArrow = vi.fn();
+  const drawLine = vi.fn();
+  Object.assign(project, {
+    renderer: { transformWorld2View: (point: Vector) => point },
+    camera: { currentScale: 1 },
+    controller: { cutting: { warningAssociations: [] } },
+    controllerUtils: { positionEdgeEditor: () => false },
+    mouseInteraction: { hoverEdges: [] },
+    stageStyleManager: { currentStyle: { StageObjectBorder: Color.Black, Background: Color.White } },
+    shapeRenderer: { renderPolygonAndFill: drawArrow },
+    curveRenderer: { renderSolidLine: drawLine },
+  });
+  project.straightEdgeRenderer = new StraightEdgeRenderer(project);
+  project.edgeRenderer = new EdgeRenderer(project);
+  project.edgeRenderer.renderLineEdge(edge);
+
+  const last = edge.layoutLines!.at(-1)!;
+  const direction = last.direction().normalize();
+  const tip = group ? last.end : last.end.subtract(direction.multiply(edge.edgeWidth / 2));
+  expect(drawArrow).toHaveBeenCalledOnce();
+  expect(drawArrow.mock.calls[0][0][0]).toEqual(tip);
+  expect(drawArrow.mock.calls[0][3]).toEqual(edge.edgeWidth);
+  const shaftEnd = hollow ? tip.subtract(direction.multiply(1.8 * (8 * edge.edgeWidth))) : tip;
+  expect(drawLine.mock.calls.at(-1)?.[1]).toEqual(shaftEnd);
 });
 
 it("reorders siblings within a fishbone branch toward or away from the spine", () => {

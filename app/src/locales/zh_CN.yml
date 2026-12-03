@@ -83,7 +83,8 @@ canvasToolbar:
     notTree: 请选择一棵有唯一根节点、每个子节点只有一个父节点的树
     changed: 布局期间选区或图形已变化，请重新应用布局
     noWeightedTree: 请选择一个有下游节点的起点，或多个有向连线相连的节点
-    noFishbone: 请选择一个有子节点的根节点，或多个通过连线相连的节点
+    noFishbone: 请选择有向树上的任意节点，或选中多个相连的节点
+    noBilateralMindMap: 请选择有向树上的任意节点，或框选整棵树
   actions:
     createTextNodeFromCameraLocation: 居中新建
     createTextNodeFromMouseLocation: 指针新建
@@ -107,6 +108,8 @@ canvasToolbar:
     packEntityToSection: 分组
     weightedTreeLayout: 权重布局
     fishboneLayout: 鱼骨图
+    bilateralMindMapLayout: 双向思维导图
+    toggleDiagramLayout: 再点一次已启用的布局可恢复自由布局
     textNodeToSection: 转分组框
     unpackEntityFromSection: 解包
     folderSection: 折叠/展开

@@ -25,20 +25,48 @@ function createNode(x: number, y: number, width: number, height: number) {
   return { node, rect };
 }
 
-it("lays out descendants when only the fishbone root is selected", () => {
-  const { node: root } = createNode(0, 0, 80, 40);
-  const { node: child } = createNode(120, 0, 80, 40);
-  const getSuccessorSet = vi.fn(() => [root, child]);
-  const applyFishbone = vi.fn(() => true);
+it.each([
+  [
+    "two roots",
+    [
+      [0, 1],
+      [2, 1],
+    ],
+  ],
+  [
+    "no root",
+    [
+      [0, 1],
+      [1, 0],
+    ],
+  ],
+  [
+    "a cycle feeding into a rooted branch",
+    [
+      [0, 1],
+      [2, 1],
+      [2, 3],
+      [3, 2],
+    ],
+  ],
+  ["an isolated node", [[0, 2]]],
+] as const)("does not infer a managed diagram from a single selection with %s", (_, connections) => {
+  const nodes = Array.from({ length: 4 }, (_, i) => createNode(i * 120, 0, 80, 40).node);
+  const applyFishbone = vi.fn();
+  const applyManagedDiagram = vi.fn();
   const layout = new LayoutManager({
-    stageManager: { getSelectedEntities: () => [root] },
-    graphMethods: { getSuccessorSet },
-    autoLayout: { applyFishbone },
+    stageManager: {
+      getSelectedEntities: () => [nodes[1]],
+      getTopLevelEntities: () => nodes,
+      getEdges: () => connections.map(([source, target]) => ({ source: nodes[source], target: nodes[target] })),
+    },
+    autoLayout: { applyFishbone, applyManagedDiagram },
   } as unknown as Project);
 
-  expect(layout.layoutSelectedFishbone()).toBe(true);
-  expect(getSuccessorSet).toHaveBeenCalledExactlyOnceWith(root, true, true);
-  expect(applyFishbone).toHaveBeenCalledExactlyOnceWith([root, child], root);
+  expect(layout.layoutSelectedFishbone()).toBe(false);
+  expect(layout.layoutSelectedBilateralMindMap()).toBe(false);
+  expect(applyFishbone).not.toHaveBeenCalled();
+  expect(applyManagedDiagram).not.toHaveBeenCalled();
 });
 
 it("keeps the hub centered and spaces nodes around the rectangle", () => {

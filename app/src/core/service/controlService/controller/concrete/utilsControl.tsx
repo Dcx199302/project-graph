@@ -193,8 +193,8 @@ export class ControllerUtils {
           padding: `${clickedNode.getPadding() * this.project.camera.currentScale * clientScale.x}px`,
           fontSize: `${clickedNode.getFontSize() * this.project.camera.currentScale * clientScale.x}px`,
           backgroundColor: "transparent",
-          color: (clickedNode.color.a === 1
-            ? colorInvert(clickedNode.color)
+          color: (clickedNode.fillColor.a === 1
+            ? colorInvert(clickedNode.fillColor)
             : colorInvert(this.project.stageStyleManager.currentStyle.Background)
           ).toHexStringWithoutAlpha(),
           // 编辑描边由 Canvas 绘制，避免 WebView 的 CSS 圆角与节点轮廓不一致。

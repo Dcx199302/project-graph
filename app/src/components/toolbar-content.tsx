@@ -71,6 +71,7 @@ const alignRows = [
 ] as const;
 const layoutRows = [["layoutToSquare", "layoutToSquareVertical", "rectangleLayout"]] as const;
 const fishboneAction = "fishboneLayout";
+const bilateralMindMapAction = "bilateralMindMapLayout";
 
 const modifierMenus = {
   Alt: { category: "align", modifier: "altKey", badge: isMac ? "⌥" : "Alt", rows: alignRows },
@@ -107,7 +108,7 @@ const categories = [
   {
     id: "layout",
     Icon: LayoutGrid,
-    rows: [...layoutRows, [fishboneAction]],
+    rows: [...layoutRows, [fishboneAction, bilateralMindMapAction]],
   },
   {
     id: "connect",
@@ -212,9 +213,20 @@ function stopCanvasKeys(event: ReactKeyboardEvent) {
 
 function runToolbarAction(id: string, project: Project) {
   project.controller.resetCountdownTimer();
-  if (id === fishboneAction) {
-    if (!project.layoutManager.layoutSelectedFishbone()) {
-      toast.warning(i18next.t("canvasToolbar:layoutError.noFishbone"));
+  if (id === fishboneAction || id === bilateralMindMapAction) {
+    const fishbone = id === fishboneAction;
+    const active = fishbone
+      ? project.layoutManager.isSelectedFishbone?.()
+      : project.layoutManager.isSelectedBilateralMindMap?.();
+    const applied = active
+      ? project.layoutManager.cancelSelectedDiagram(fishbone ? "fishbone" : "bilateralMindMap")
+      : fishbone
+        ? project.layoutManager.layoutSelectedFishbone()
+        : project.layoutManager.layoutSelectedBilateralMindMap();
+    if (!applied) {
+      toast.warning(
+        i18next.t(fishbone ? "canvasToolbar:layoutError.noFishbone" : "canvasToolbar:layoutError.noBilateralMindMap"),
+      );
     }
     project.loop();
     return;
@@ -660,6 +672,7 @@ function ToolbarActions({
         ids.includes("jumpToSelectedEntities") && project.controller.layerMoving.canJump(),
         ids.includes("jumpToSelectedEntities") && project.controller.layerMoving.isActive,
         ids.includes(fishboneAction) && project.layoutManager.isSelectedFishbone?.(),
+        ids.includes(bilateralMindMapAction) && project.layoutManager.isSelectedBilateralMindMap?.(),
       ].join("|");
     let previous = summarize();
     const timer = setInterval(() => {
@@ -697,17 +710,26 @@ function ToolbarActions({
                   orientation="vertical"
                   className="mx-0.5 self-center data-[orientation=vertical]:h-5"
                 />
-              ) : id === fishboneAction ? (
+              ) : id === fishboneAction || id === bilateralMindMapAction ? (
                 <Button
                   key={id}
                   variant="ghost"
                   size="sm"
-                  aria-pressed={project.layoutManager.isSelectedFishbone?.() ?? false}
+                  aria-pressed={
+                    (id === fishboneAction
+                      ? project.layoutManager.isSelectedFishbone?.()
+                      : project.layoutManager.isSelectedBilateralMindMap?.()) ?? false
+                  }
                   className="aria-pressed:bg-accent"
+                  title={t("canvasToolbar:actions.toggleDiagramLayout")}
                   onClick={() => onRun(id)}
                 >
-                  <FishSymbol data-icon="inline-start" />
-                  {t("canvasToolbar:actions.fishboneLayout")}
+                  {id === fishboneAction ? (
+                    <FishSymbol data-icon="inline-start" />
+                  ) : (
+                    <Waypoints data-icon="inline-start" />
+                  )}
+                  {t(`canvasToolbar:actions.${id}`)}
                 </Button>
               ) : (
                 <ToolbarAction

@@ -53,18 +53,18 @@ export class StageExportSvg {
 
     // 获取节点的实际字体大小（考虑 fontScaleLevel）
     const fontSize = node.getFontSize();
+    const underline = node.hasMindMapUnderline;
+    const fillColor = node.fillColor;
+    const border = this.project.stageStyleManager.currentStyle.StageObjectBorder;
 
     // 获取详细信息数据属性
     const detailsData = this.getEntityDetailsDataAttribute(node);
 
     return (
       <g data-details={detailsData}>
-        {SvgUtils.rectangle(
-          node.rectangle,
-          node.color,
-          this.project.stageStyleManager.currentStyle.StageObjectBorder,
-          2,
-        )}
+        {SvgUtils.rectangle(node.rectangle, fillColor, underline ? Color.Transparent : border, underline ? 0 : 2)}
+        {underline &&
+          SvgUtils.line(node.rectangle.leftBottom, node.rectangle.rightBottom, border, node.getBorderWidth())}
 
         {SvgUtils.multiLineTextFromLeftTopWithWrap(
           node.text,
@@ -74,8 +74,8 @@ export class StageExportSvg {
             new Vector(0, Renderer.NODE_PADDING + fontSize / 4),
           ),
           fontSize,
-          node.color.a === 1
-            ? colorInvert(node.color)
+          fillColor.a === 1
+            ? colorInvert(fillColor)
             : colorInvert(this.project.stageStyleManager.currentStyle.Background),
           limitWidth,
           1.5,

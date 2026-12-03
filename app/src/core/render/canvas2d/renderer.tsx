@@ -7,6 +7,7 @@ import { ArcEdge } from "@/core/stage/stageObject/association/ArcEdge";
 import { CubicCatmullRomSplineEdge } from "@/core/stage/stageObject/association/CubicCatmullRomSplineEdge";
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
+import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { getTextSize } from "@/utils/font";
 import { isFrame, isMac } from "@/utils/platform";
 import { Color, mixColors, Vector } from "@graphif/data-structures";
@@ -724,11 +725,19 @@ export class Renderer {
       }
       const ctx = this.project.canvas.ctx;
       ctx.save();
+      const isMindMapLine =
+        association instanceof LineEdge && association.graphLayout === "bilateralMindMap" && association.layoutLines;
+      const drawMindMapPorts =
+        association instanceof LineEdge &&
+        association.isSelected &&
+        !association.isHiddenBySectionCollapse &&
+        association.associationList.some((node) => node instanceof TextNode && node.isBilateralMindMapTopic);
       // 连线在图片上方绘制，但不能覆盖端点文本；逐个裁剪也能处理节点重叠。
       for (const entity of association.associationList) {
         if (
           !("clipConnectionToBoundary" in entity) ||
           !entity.clipConnectionToBoundary ||
+          (isMindMapLine && entity instanceof TextNode && entity.hasMindMapUnderline) ||
           ("isHiddenBySectionCollapse" in entity && entity.isHiddenBySectionCollapse)
         )
           continue;
@@ -743,7 +752,7 @@ export class Renderer {
           this.project.multiTargetUndirectedEdgeRenderer.render(association);
         }
         if (association instanceof LineEdge) {
-          this.project.edgeRenderer.renderLineEdge(association);
+          this.project.edgeRenderer.renderLineEdge(association, !drawMindMapPorts);
         }
         if (association instanceof CubicCatmullRomSplineEdge) {
           this.project.edgeRenderer.renderCrEdge(association);
@@ -754,6 +763,8 @@ export class Renderer {
       } finally {
         ctx.restore();
       }
+      // 思维导图的选中端点应显示完整圆环，线身仍受节点文字的裁剪限制。
+      if (drawMindMapPorts) this.project.edgeRenderer.renderLineEdgePorts(association);
       this.renderedEdges++;
     }
   }

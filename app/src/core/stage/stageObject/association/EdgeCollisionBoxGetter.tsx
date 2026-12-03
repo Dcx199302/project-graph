@@ -20,8 +20,7 @@ export namespace EdgeCollisionBoxGetter {
       shiftingIndex: number;
       autoWidth: boolean;
       edgeWidth: number;
-      fishboneRoute: LineEdge["fishboneRoute"];
-      fishboneDirection: LineEdge["fishboneDirection"];
+      layoutLines: Line[] | undefined;
       sourceUuid: string;
       targetUuid: string;
       box: CollisionBox;
@@ -40,7 +39,7 @@ export namespace EdgeCollisionBoxGetter {
     const bodyLine = edge.bodyLine;
     const cached = cache.get(edge);
     const edgeWidth = edge.edgeWidth;
-    const fishboneRoute = edge.graphLayout === "fishbone" && !edge.fixedEndpoints ? edge.fishboneRoute : undefined;
+    const layoutLines = edge.layoutLines;
     if (
       cached &&
       cached.bodyLine === bodyLine &&
@@ -48,22 +47,20 @@ export namespace EdgeCollisionBoxGetter {
       cached.shiftingIndex === edge.shiftingIndex &&
       cached.autoWidth === Settings.enableAutoEdgeWidth &&
       cached.edgeWidth === edgeWidth &&
-      cached.fishboneRoute === fishboneRoute &&
-      cached.fishboneDirection === edge.fishboneDirection &&
+      cached.layoutLines === layoutLines &&
       cached.sourceUuid === edge.source.uuid &&
       cached.targetUuid === edge.target.uuid
     ) {
       return cached.box;
     }
-    const box = computeCollisionBox(edge);
+    const box = layoutLines ? new CollisionBox(layoutLines) : computeCollisionBox(edge);
     cache.set(edge, {
       bodyLine,
       style: currentStyle,
       shiftingIndex: edge.shiftingIndex,
       autoWidth: Settings.enableAutoEdgeWidth,
       edgeWidth,
-      fishboneRoute,
-      fishboneDirection: edge.fishboneDirection,
+      layoutLines,
       sourceUuid: edge.source.uuid,
       targetUuid: edge.target.uuid,
       box,
@@ -72,8 +69,6 @@ export namespace EdgeCollisionBoxGetter {
   }
 
   function computeCollisionBox(edge: LineEdge): CollisionBox {
-    const fishboneLines = edge.fishboneLines;
-    if (fishboneLines) return new CollisionBox(fishboneLines);
     if (edge.source.uuid === edge.target.uuid) {
       // 是一个自环，碰撞箱是圆形
       const sourceEntityRect = edge.source.collisionBox.getRectangle();

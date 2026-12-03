@@ -163,6 +163,9 @@ beforeEach(async () => {
       layoutSelectedWeightedTree: vi.fn(() => true),
       layoutSelectedFishbone: vi.fn(() => true),
       isSelectedFishbone: vi.fn(() => false),
+      layoutSelectedBilateralMindMap: vi.fn(() => true),
+      isSelectedBilateralMindMap: vi.fn(() => false),
+      cancelSelectedDiagram: vi.fn(() => true),
     },
     canvas: { element: document.createElement("canvas") },
     historyManager: { canUndo: false, canRedo: false },
@@ -882,6 +885,23 @@ it("runs Fishbone Diagram from the Layout menu", async () => {
   expect(panel("layout")!.querySelector('button[aria-pressed="true"]')?.textContent).toBe(
     "canvasToolbar:actions.fishboneLayout",
   );
+  await act(async () => panel("layout")!.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')!.click());
+  expect(project.layoutManager.cancelSelectedDiagram).toHaveBeenCalledExactlyOnceWith("fishbone");
+});
+
+it("runs the two-sided mind map layout from the Layout menu", async () => {
+  await render();
+  await act(async () => button("layout").click());
+  const mindMap = [...panel("layout")!.querySelectorAll("button")].find(
+    (action) => action.textContent === "canvasToolbar:actions.bilateralMindMapLayout",
+  )!;
+  await act(async () => mindMap.click());
+  expect(project.layoutManager.layoutSelectedBilateralMindMap).toHaveBeenCalledOnce();
+  expect(panel("layout")).toBeNull();
+  vi.mocked(project.layoutManager.isSelectedBilateralMindMap).mockReturnValue(true);
+  await act(async () => button("layout").click());
+  await act(async () => panel("layout")!.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')!.click());
+  expect(project.layoutManager.cancelSelectedDiagram).toHaveBeenCalledExactlyOnceWith("bilateralMindMap");
 });
 
 it("shows both font-size controls and their shortcuts under More", async () => {

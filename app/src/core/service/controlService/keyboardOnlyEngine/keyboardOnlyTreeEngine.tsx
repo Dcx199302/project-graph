@@ -1,4 +1,5 @@
 import { Project, service } from "@/core/Project";
+import { getLayoutItem } from "@/core/stage/stageManager/basicMethods/sectionLayout";
 import type { ConnectableAssociation } from "@/core/stage/stageObject/abstract/Association";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Edge, type PreservedGraphLayout } from "@/core/stage/stageObject/association/Edge";
@@ -132,7 +133,12 @@ export class KeyboardOnlyTreeEngine {
       if (node.diagramLayout === "fishbone") {
         const branch = this.project.graphMethods
           .getOutgoingEdges(node)
-          .find((edge) => edge instanceof LineEdge && edge.fishboneDirection !== undefined);
+          .find(
+            (edge) =>
+              edge instanceof LineEdge &&
+              edge.fishboneDirection !== undefined &&
+              getLayoutItem(edge.target, node.parentSection ?? null),
+          );
         if (branch instanceof LineEdge) {
           if (branch.fishboneDirection === Direction.Up) return "up";
           if (branch.fishboneDirection === Direction.Down) return "down";
@@ -142,6 +148,15 @@ export class KeyboardOnlyTreeEngine {
       return "right";
     }
     const incomingEdges = this.project.graphMethods.getIncomingEdges(node);
+    if (layout === "bilateralMindMap") {
+      const branch = incomingEdges.find(
+        (edge) =>
+          edge instanceof LineEdge &&
+          edge.mindMapSide !== undefined &&
+          getLayoutItem(edge.source, node.parentSection ?? null),
+      );
+      return branch instanceof LineEdge && branch.mindMapSide === Direction.Left ? "left" : "right";
+    }
     if (incomingEdges.length === 0) {
       return "right";
     }
@@ -640,7 +655,7 @@ export class KeyboardOnlyTreeEngine {
         this.project.camera.bombMove(newNode.collisionBox.getRectangle().center, 5);
         break;
       case "resetToTree":
-        if (layout === "fishbone") {
+        if (layout === "fishbone" || layout === "bilateralMindMap") {
           const center = newNode.collisionBox.getRectangle().center;
           if (!this.project.renderer.getCoverWorldRectangle().isPointIn(center))
             this.project.camera.bombMove(center, 5);
@@ -764,7 +779,7 @@ export class KeyboardOnlyTreeEngine {
         this.project.camera.bombMove(newNode.collisionBox.getRectangle().center, 5);
         break;
       case "resetToTree": {
-        if (layout === "fishbone") {
+        if (layout === "fishbone" || layout === "bilateralMindMap") {
           const center = newNode.collisionBox.getRectangle().center;
           if (!this.project.renderer.getCoverWorldRectangle().isPointIn(center))
             this.project.camera.bombMove(center, 5);

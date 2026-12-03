@@ -9,7 +9,6 @@ import { ConnectableEntity } from "@/core/stage/stageObject/abstract/Connectable
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { ConnectPoint } from "@/core/stage/stageObject/entity/ConnectPoint";
-import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { SvgUtils } from "@/core/render/svg/SvgUtils";
 import { EdgeRendererClass } from "@/core/render/canvas2d/entityRenderer/edge/EdgeRendererClass";
 
@@ -103,18 +102,23 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
       ? this.project.stageStyleManager.currentStyle.StageObjectBorder
       : edge.color;
 
-    let edgeWidth = 2;
-    if (edge.source instanceof TextNode) {
-      edgeWidth = edge.source.getBorderWidth();
-    }
+    const edgeWidth = edge.edgeWidth;
     const last = segments.at(-1)!;
     const scaledWidth = edgeWidth * this.project.camera.currentScale;
     const arrowType = edge.arrowType || "default";
 
     // 对空心/实心三角形，线体终点缩进到三角形底边，避免线穿入三角形内部
     const direction = last.direction().normalize();
+    // 箭头的圆角描边会越过端点半个线宽，贴着文字节点时这部分会被裁切。
+    const arrowEnd =
+      (arrowType === "default" || arrowType === "hollow-triangle") &&
+      edge.graphLayout === "fishbone" &&
+      edge.target.clipConnectionToBoundary &&
+      edge.layoutEndpoints?.[1] === edge.target
+        ? last.end.subtract(direction.multiply(edgeWidth / 2))
+        : last.end;
     for (const segment of segments) {
-      const end = segment === last ? this.getAdjustedLineEnd(last.end, direction, arrowType, edgeWidth) : segment.end;
+      const end = segment === last ? this.getAdjustedLineEnd(arrowEnd, direction, arrowType, edgeWidth) : segment.end;
       this.renderLine(
         this.project.renderer.transformWorld2View(segment.start),
         this.project.renderer.transformWorld2View(end),
@@ -126,7 +130,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
     this.project.edgeRenderer.renderLabel(edge, last.midPoint(), edge.textFontSize, edgeColor, "outlined");
     if (this.shouldRenderTargetArrow(edge)) {
       // 画箭头
-      this.renderArrowHead(edge, direction, last.end.clone(), 8 * edgeWidth, segments[0]);
+      this.renderArrowHead(edge, direction, arrowEnd.clone(), 8 * edgeWidth, segments[0]);
     }
   }
 
@@ -206,6 +210,12 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
   }
 
   private shouldRenderTargetArrow(edge: LineEdge): boolean {
+    if (
+      edge.graphLayout === "bilateralMindMap" &&
+      edge.layoutLines &&
+      (!edge.arrowType || edge.arrowType === "default")
+    )
+      return false;
     return !(Settings.hideArrowWhenPointingToConnectPoint && edge.target instanceof ConnectPoint);
   }
 

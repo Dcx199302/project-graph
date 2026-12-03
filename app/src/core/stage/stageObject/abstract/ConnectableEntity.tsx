@@ -2,7 +2,7 @@ import { Vector } from "@graphif/data-structures";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { serializable } from "@graphif/serializer";
 
-export type DiagramLayout = "fishbone";
+export type DiagramLayout = "fishbone" | "bilateralMindMap";
 
 /**
  * 一切可被Edge连接的东西，且会算入图分析算法的东西

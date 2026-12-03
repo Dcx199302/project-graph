@@ -734,11 +734,7 @@ export class StageManager {
   }
   isAssociationOnLocation(location: Vector): boolean {
     for (const association of this.getAssociations()) {
-      if (association instanceof Edge) {
-        if (association.target.isHiddenBySectionCollapse && association.source.isHiddenBySectionCollapse) {
-          continue;
-        }
-      }
+      if (association instanceof Edge && association.isHiddenBySectionCollapse) continue;
       if (association.collisionBox.isContainsPoint(location)) {
         return true;
       }

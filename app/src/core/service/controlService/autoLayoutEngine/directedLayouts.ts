@@ -201,6 +201,66 @@ export function layoutVerticalMindMap(
 }
 
 export type FishboneRoute = "spine" | "rib" | "twig";
+export type MindMapSide = Direction.Left | Direction.Right;
+
+export function layoutBilateralMindMap(
+  root: string,
+  rectangles: Rectangles,
+  children: Links,
+  sides: Map<string, MindMapSide>,
+): Map<string, Rectangle> {
+  const rowGap = 28;
+  const levelGap = 72;
+  const heights = new Map<string, number>();
+  const ordered = [root];
+  for (const node of ordered) for (const child of children.get(node)!) ordered.push(child);
+  const stackHeight = (nodes: Iterable<string>) => {
+    let height = -rowGap;
+    for (const id of nodes) height += heights.get(id)! + rowGap;
+    return Math.max(0, height);
+  };
+  for (const id of ordered.reverse()) {
+    heights.set(id, Math.max(rectangles.get(id)!.height, stackHeight(children.get(id)!)));
+  }
+
+  const left: string[] = [];
+  const right: string[] = [];
+  let leftHeight = 0;
+  let rightHeight = 0;
+  for (const id of children.get(root)!) {
+    const side = sides.get(id) ?? (leftHeight < rightHeight ? Direction.Left : Direction.Right);
+    if (side === Direction.Left) {
+      left.push(id);
+      leftHeight += heights.get(id)! + rowGap;
+    } else {
+      right.push(id);
+      rightHeight += heights.get(id)! + rowGap;
+    }
+  }
+
+  const rootRect = rectangles.get(root)!;
+  const placements = new Map([[root, rootRect]]);
+  const pending: { id: string; x: number; top: number; side: MindMapSide }[] = [];
+  const enqueue = (ids: ReadonlySet<string> | string[], parent: Rectangle, side: MindMapSide) => {
+    const x = side === Direction.Left ? parent.left - levelGap : parent.right + levelGap;
+    let top = parent.center.y - stackHeight(ids) / 2;
+    for (const id of ids) {
+      pending.push({ id, x, top, side });
+      top += heights.get(id)! + rowGap;
+    }
+  };
+  enqueue(left, rootRect, Direction.Left);
+  enqueue(right, rootRect, Direction.Right);
+  for (const { id, x, top, side } of pending) {
+    const { width, height, size } = rectangles.get(id)!;
+    const location = new Vector(side === Direction.Left ? x - width : x, top + (heights.get(id)! - height) / 2);
+    const rect = new Rectangle(location, size);
+    sides.set(id, side);
+    placements.set(id, rect);
+    enqueue(children.get(id)!, rect, side);
+  }
+  return placements;
+}
 
 export function fishboneAxisPoint(point: Vector, direction: Direction): Vector {
   if (direction === Direction.Down) return new Vector(point.y, point.x);

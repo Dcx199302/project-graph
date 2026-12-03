@@ -53,8 +53,8 @@ export class EdgeRenderer {
     }
   }
 
-  renderLineEdge(edge: LineEdge) {
-    if (edge.source.isHiddenBySectionCollapse && edge.target.isHiddenBySectionCollapse) {
+  renderLineEdge(edge: LineEdge, drawPorts = true) {
+    if (edge.isHiddenBySectionCollapse) {
       return;
     }
 
@@ -62,10 +62,10 @@ export class EdgeRenderer {
 
     const source = edge.source;
     const target = edge.target;
-    const fishboneLines = edge.fishboneLines;
+    const layoutLines = edge.layoutLines;
 
-    if (fishboneLines) {
-      this.project.straightEdgeRenderer.renderNormalState(edge, fishboneLines);
+    if (layoutLines) {
+      this.project.straightEdgeRenderer.renderNormalState(edge, layoutLines);
     } else if (source.uuid === target.uuid) {
       this.currentRenderer.renderCycleState(edge);
     } else {
@@ -77,38 +77,40 @@ export class EdgeRenderer {
     }
 
     // 选中的高亮效果
-    if (edge.isSelected) {
-      const { sourceRate, targetRate } = edge.bodyLineGeometry;
-      const sourceLocation =
-        fishboneLines?.[0].start ?? source.collisionBox.getRectangle().getInnerLocationByRateVector(sourceRate);
-      const targetLocation =
-        fishboneLines?.at(-1)?.end ?? target.collisionBox.getRectangle().getInnerLocationByRateVector(targetRate);
-      // 还要标注起始点和终止点
-      this.project.shapeRenderer.renderCircle(
+    if (!edge.isSelected) return;
+    if (drawPorts) this.renderLineEdgePorts(edge);
+    if (!layoutLines && this.currentRenderer instanceof StraightEdgeRenderer) {
+      const [sourceLocation, targetLocation] = this.getLineEdgePortLocations(edge);
+      this.project.curveRenderer.renderDashedLine(
         this.project.renderer.transformWorld2View(sourceLocation),
-        10 * this.project.camera.currentScale,
-        Color.Transparent,
-        this.project.stageStyleManager.currentStyle.CollideBoxSelected,
-        2 * this.project.camera.currentScale,
-      );
-      this.project.shapeRenderer.renderCircle(
         this.project.renderer.transformWorld2View(targetLocation),
+        this.project.stageStyleManager.currentStyle.CollideBoxSelected,
+        2 * this.project.camera.currentScale,
+        10 * this.project.camera.currentScale,
+      );
+    }
+  }
+
+  renderLineEdgePorts(edge: LineEdge) {
+    for (const point of this.getLineEdgePortLocations(this.getEdgeView(edge))) {
+      this.project.shapeRenderer.renderCircle(
+        this.project.renderer.transformWorld2View(point),
         10 * this.project.camera.currentScale,
         Color.Transparent,
         this.project.stageStyleManager.currentStyle.CollideBoxSelected,
         2 * this.project.camera.currentScale,
       );
-      // 画一个虚线
-      if (!fishboneLines && this.currentRenderer instanceof StraightEdgeRenderer) {
-        this.project.curveRenderer.renderDashedLine(
-          this.project.renderer.transformWorld2View(sourceLocation),
-          this.project.renderer.transformWorld2View(targetLocation),
-          this.project.stageStyleManager.currentStyle.CollideBoxSelected,
-          2 * this.project.camera.currentScale,
-          10 * this.project.camera.currentScale,
-        );
-      }
     }
+  }
+
+  private getLineEdgePortLocations(edge: LineEdge): [Vector, Vector] {
+    const layoutLines = edge.layoutLines;
+    if (layoutLines) return [layoutLines[0].start, layoutLines.at(-1)!.end];
+    const { sourceRate, targetRate } = edge.bodyLineGeometry;
+    return [
+      edge.source.collisionBox.getRectangle().getInnerLocationByRateVector(sourceRate),
+      edge.target.collisionBox.getRectangle().getInnerLocationByRateVector(targetRate),
+    ];
   }
 
   renderCrEdge(edge: CubicCatmullRomSplineEdge) {
@@ -181,7 +183,7 @@ export class EdgeRenderer {
 
   getEdgeView(edge: LineEdge): LineEdge {
     const { source, target } = edge;
-    if (source.isHiddenBySectionCollapse === target.isHiddenBySectionCollapse) return edge;
+    if (source.isHiddenBySectionCollapse === target.isHiddenBySectionCollapse || edge.layoutLines) return edge;
     const view = new LineEdge(this.project, {
       associationList: [
         source.isHiddenBySectionCollapse ? this.getMinNonCollapseParentSection(source) : source,
@@ -198,13 +200,13 @@ export class EdgeRenderer {
   }
 
   getEdgeSvg(edge: LineEdge): React.ReactNode {
-    if (edge.source.isHiddenBySectionCollapse && edge.target.isHiddenBySectionCollapse) {
+    if (edge.isHiddenBySectionCollapse) {
       return <></>;
     }
 
     edge = this.getEdgeView(edge);
-    const fishboneLines = edge.fishboneLines;
-    if (fishboneLines) return this.project.straightEdgeRenderer.getNormalStageSvg(edge, fishboneLines);
+    const layoutLines = edge.layoutLines;
+    if (layoutLines) return this.project.straightEdgeRenderer.getNormalStageSvg(edge, layoutLines);
     if (edge.source.uuid === edge.target.uuid) {
       return this.currentRenderer.getCycleStageSvg(edge);
     } else {
@@ -230,8 +232,8 @@ export class EdgeRenderer {
 
   getCuttingEffects(edge: Edge) {
     if (edge instanceof LineEdge) {
-      const fishboneLines = edge.fishboneLines;
-      if (fishboneLines) return this.project.straightEdgeRenderer.getCuttingEffects(edge, fishboneLines);
+      const layoutLines = edge.layoutLines;
+      if (layoutLines) return this.project.straightEdgeRenderer.getCuttingEffects(edge, layoutLines);
     }
     return this.currentRenderer.getCuttingEffects(edge);
   }

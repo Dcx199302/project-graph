@@ -74,7 +74,8 @@ canvasToolbar:
     notTree: Pilih satu pohon dengan satu akar dan satu induk per simpul anak
     changed: Pilihan atau graf berubah selama penataan. Terapkan tata letak lagi.
     noWeightedTree: Pilih simpul awal dengan koneksi keluar atau beberapa simpul yang terhubung oleh garis berarah
-    noFishbone: Pilih simpul akar yang memiliki anak atau beberapa simpul yang saling terhubung
+    noFishbone: Pilih sembarang simpul pada pohon berarah atau beberapa simpul yang saling terhubung
+    noBilateralMindMap: Pilih sembarang simpul pada pohon berarah atau pilih seluruh pohon
   actions:
     createTextNodeFromCameraLocation: Tambah di tengah
     createTextNodeFromMouseLocation: Tambah di kursor
@@ -98,6 +99,8 @@ canvasToolbar:
     packEntityToSection: Kelompokkan
     weightedTreeLayout: Tata letak berbobot
     fishboneLayout: Diagram tulang ikan
+    bilateralMindMapLayout: Peta pikiran dua sisi
+    toggleDiagramLayout: Klik lagi tata letak yang aktif untuk kembali ke tata letak bebas
     textNodeToSection: Ubah jadi bagian
     unpackEntityFromSection: Bongkar
     folderSection: Lipat/Buka

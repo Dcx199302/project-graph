@@ -1,7 +1,7 @@
 import { Project, service } from "@/core/Project";
 import { computeWeightedTreeLayout } from "@/core/service/controlService/autoLayoutEngine/weightedTreeLayout";
 import { getLayoutItem, getLayoutScope } from "@/core/stage/stageManager/basicMethods/sectionLayout";
-import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
+import { ConnectableEntity, type DiagramLayout } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { LatexNode } from "@/core/stage/stageObject/entity/LatexNode";
@@ -60,16 +60,80 @@ export class LayoutManager {
     return { nodes: getMovableLayoutItems(entities, scope), scope, focus, selected, section };
   }
 
+  private getSelectedManagedDiagram(): { entities: ConnectableEntity[]; root?: ConnectableEntity } | undefined {
+    const { nodes, focus, scope } = this.getSelectedGraphItems();
+    if (!nodes.length) return;
+    if (!focus) return { entities: nodes };
+
+    const siblings = scope?.children ?? this.project.stageManager.getTopLevelEntities();
+    const items = getMovableLayoutItems(
+      siblings.filter((node) => node instanceof ConnectableEntity),
+      scope,
+    );
+    const links = new Map(
+      items.map((node) => [node, { parents: new Set<ConnectableEntity>(), children: new Set<ConnectableEntity>() }]),
+    );
+    for (const edge of this.project.stageManager.getEdges()) {
+      if ("lineType" in edge && edge.lineType === "dashed") continue;
+      const source = getLayoutItem(edge.source, scope);
+      const target = getLayoutItem(edge.target, scope);
+      if (!source || !target || source === target || !links.has(source) || !links.has(target)) continue;
+      links.get(source)!.children.add(target);
+      links.get(target)!.parents.add(source);
+    }
+
+    const connected = new Set([focus]);
+    let root: ConnectableEntity | undefined;
+    for (const node of connected) {
+      const { parents, children } = links.get(node)!;
+      if (!parents.size) {
+        if (root) return;
+        root = node;
+      }
+      for (const parent of parents) connected.add(parent);
+      for (const child of children) connected.add(child);
+    }
+    if (!root || connected.size < 2) return;
+
+    const descendants = new Set([root]);
+    for (const node of descendants) {
+      for (const child of links.get(node)!.children) descendants.add(child);
+    }
+    if (descendants.size === connected.size) return { entities: [...descendants], root };
+  }
+
   layoutSelectedFishbone(): boolean {
-    const { nodes, focus } = this.getSelectedGraphItems();
-    if (!nodes.length) return false;
-    const entities = focus ? this.project.graphMethods.getSuccessorSet(focus, true, true) : nodes;
-    return this.project.autoLayout.applyFishbone(entities, focus);
+    const diagram = this.getSelectedManagedDiagram();
+    return diagram ? this.project.autoLayout.applyFishbone(diagram.entities, diagram.root) : false;
+  }
+
+  private getSelectedDiagramNodes(layout: DiagramLayout): ConnectableEntity[] {
+    const { nodes, section } = this.getSelectedGraphItems();
+    const roots = section ? nodes.filter((node) => node.diagramLayout === layout) : [];
+    return roots.length ? roots : nodes;
   }
 
   isSelectedFishbone(): boolean {
-    const { nodes } = this.getSelectedGraphItems();
+    const nodes = this.getSelectedDiagramNodes("fishbone");
     return nodes.length > 0 && nodes.every((node) => this.project.autoLayout.isInFishboneDiagram(node));
+  }
+
+  layoutSelectedBilateralMindMap(): boolean {
+    const diagram = this.getSelectedManagedDiagram();
+    return diagram
+      ? this.project.autoLayout.applyManagedDiagram(diagram.entities, "bilateralMindMap", diagram.root)
+      : false;
+  }
+
+  isSelectedBilateralMindMap(): boolean {
+    const nodes = this.getSelectedDiagramNodes("bilateralMindMap");
+    return (
+      nodes.length > 0 && nodes.every((node) => this.project.autoLayout.isInManagedDiagram(node, "bilateralMindMap"))
+    );
+  }
+
+  cancelSelectedDiagram(layout: DiagramLayout): boolean {
+    return this.project.autoLayout.cancelManagedDiagrams(this.getSelectedDiagramNodes(layout), layout);
   }
 
   layoutSelectedWeightedTree(): boolean {
@@ -185,6 +249,11 @@ export class LayoutManager {
           edge.fishboneRoute = undefined;
           changed = true;
         }
+        if (edge.graphLayout === "bilateralMindMap") {
+          edge.graphLayout = undefined;
+          edge.mindMapSide = undefined;
+          changed = true;
+        }
         const direction = edge.fixedEndpoints ? edge.bodyLine.direction() : undefined;
         const shouldReset = (rate: Vector, fromSource: boolean) => {
           if (rate.x !== 0.5 && rate.y !== 0.5) return false;
@@ -282,6 +351,11 @@ export class LayoutManager {
     const leftCenter = new Vector(0.01, 0.5);
     let changed = false;
     for (const edge of this.project.stageManager.getLineEdges()) {
+      if (nodes.has(edge.source) && nodes.has(edge.target) && edge.graphLayout === "bilateralMindMap") {
+        edge.graphLayout = undefined;
+        edge.mindMapSide = undefined;
+        changed = true;
+      }
       if (nodes.has(edge.source) && nodes.has(edge.target) && edge.fishboneRoute) {
         edge.fishboneRoute = undefined;
         changed = true;

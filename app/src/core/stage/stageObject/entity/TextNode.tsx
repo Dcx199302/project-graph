@@ -26,6 +26,20 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     return true;
   }
 
+  public get hasMindMapUnderline(): boolean {
+    return this.project.autoLayout?.isUnderlinedMindMapTopic?.(this) ?? false;
+  }
+
+  public get isBilateralMindMapTopic(): boolean {
+    return (
+      this.diagramLayout === "bilateralMindMap" || (this.project?.autoLayout?.isBilateralMindMapTopic?.(this) ?? false)
+    );
+  }
+
+  public get fillColor(): Color {
+    return this.isBilateralMindMapTopic ? Color.Transparent : this.color;
+  }
+
   @id
   @serializable
   uuid: string;

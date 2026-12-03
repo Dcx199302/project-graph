@@ -17,6 +17,7 @@ import { Association } from "@/core/stage/stageObject/abstract/Association";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
+import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { Vector } from "@graphif/data-structures";
@@ -276,7 +277,11 @@ export class SectionMethods {
    * @complexity O(k·d)，k 为端点数，d 为祖先链深度
    */
   isAssociationCoveredByBigTitleSection(association: Association): boolean {
-    return association.associationList.some((stageObject) => {
+    const endpoints =
+      association instanceof LineEdge
+        ? (association.layoutEndpoints ?? association.associationList)
+        : association.associationList;
+    return endpoints.some((stageObject) => {
       return stageObject instanceof Entity && this.isEntityCoveredByBigTitleSection(stageObject);
     });
   }

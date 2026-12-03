@@ -1,5 +1,5 @@
 import { ConnectableAssociation } from "@/core/stage/stageObject/abstract/Association";
-import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
+import { ConnectableEntity, type DiagramLayout } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Direction } from "@/types/directions";
 import { Vector } from "@graphif/data-structures";
@@ -7,7 +7,7 @@ import { serializable } from "@graphif/serializer";
 import { Line, Rectangle } from "@graphif/shapes";
 import { ConnectPoint } from "../entity/ConnectPoint";
 
-export type PreservedGraphLayout = "dag" | "fishbone" | "mindMap";
+export type PreservedGraphLayout = "dag" | "mindMap" | DiagramLayout;
 
 /**
  * 连接两个实体的有向边

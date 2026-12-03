@@ -25,16 +25,21 @@ export class TextNodeRenderer {
     const isLogicNode = this.project.autoComputeUtils.isNameIsLogicNode(node.text);
 
     // 节点身体矩形
-    let fillColor = node.color;
-    let renderedFontSize = node.getFontSize() * this.project.camera.currentScale;
-    if (renderedFontSize < Settings.ignoreTextNodeTextRenderLessThanFontSize && fillColor.a === 0) {
+    const underline = node.hasMindMapUnderline;
+    let fillColor = node.fillColor;
+    const renderedFontSize = node.getFontSize() * this.project.camera.currentScale;
+    if (
+      !node.isBilateralMindMapTopic &&
+      renderedFontSize < Settings.ignoreTextNodeTextRenderLessThanFontSize &&
+      fillColor.a === 0
+    ) {
       const color = this.project.stageStyleManager.currentStyle.StageObjectBorder.clone();
       color.a = 0.2;
       fillColor = color;
     }
 
     // 强制隐藏开关优先级最高（true = 强制隐藏所有边框）；否则根据节点自身的 borderStyle 决定
-    const effectiveBorderStyle = Settings.forceHideTextNodeBorder ? "none" : node.borderStyle;
+    const effectiveBorderStyle = Settings.forceHideTextNodeBorder || underline ? "none" : node.borderStyle;
     const viewBorderWidth = node.getBorderWidth() * this.project.camera.currentScale;
 
     const nodeViewRect = new Rectangle(
@@ -67,13 +72,21 @@ export class TextNodeRenderer {
       );
     }
 
+    if (underline) {
+      this.project.curveRenderer.renderSolidLine(
+        nodeViewRect.leftBottom,
+        nodeViewRect.rightBottom,
+        this.project.stageStyleManager.currentStyle.StageObjectBorder,
+        viewBorderWidth,
+      );
+    }
+
     // 如果是逻辑节点，在内部边缘绘制标记
     if (isLogicNode) {
       this.renderLogicNodeWarningTrap(node);
     }
 
     // 视野缩放过小就不渲染内部文字
-    renderedFontSize = node.getFontSize() * this.project.camera.currentScale;
     if (renderedFontSize > Settings.ignoreTextNodeTextRenderLessThanFontSize) {
       this.renderTextNodeTextLayer(node);
     }
@@ -516,15 +529,17 @@ export class TextNodeRenderer {
     if (node.isEditing) return;
 
     const fontSize = node.getFontSize() * this.project.camera.currentScale;
+    const fillColor = node.fillColor;
+    const textColor = colorInvert(
+      fillColor.a === 1 ? fillColor : this.project.stageStyleManager.currentStyle.Background,
+    );
 
     if (node.text === undefined) {
       this.project.textRenderer.renderTextFromCenter(
         "undefined",
         this.project.renderer.transformWorld2View(node.rectangle.center),
         fontSize,
-        node.color.a === 1
-          ? colorInvert(node.color)
-          : colorInvert(this.project.stageStyleManager.currentStyle.Background),
+        textColor,
       );
     } else if (this.project.autoComputeUtils.isNameIsLogicNode(node.text)) {
       // 检查下是不是逻辑节点
@@ -537,9 +552,7 @@ export class TextNodeRenderer {
             getLogicNodeRenderName(logicNodeName),
             this.project.renderer.transformWorld2View(node.rectangle.center),
             fontSize,
-            node.color.a === 1
-              ? colorInvert(node.color)
-              : colorInvert(this.project.stageStyleManager.currentStyle.Background),
+            textColor,
           );
         }
       }
@@ -549,9 +562,7 @@ export class TextNodeRenderer {
           node.text,
           this.project.renderer.transformWorld2View(node.rectangle.center),
           fontSize,
-          node.color.a === 1
-            ? colorInvert(node.color)
-            : colorInvert(this.project.stageStyleManager.currentStyle.Background),
+          textColor,
         );
         this.project.shapeRenderer.renderRect(
           new Rectangle(
@@ -560,7 +571,7 @@ export class TextNodeRenderer {
             ),
             node.rectangle.size.multiply(this.project.camera.currentScale),
           ),
-          node.color,
+          fillColor,
           new Color(255, 0, 0, 0.5),
           Random.randomFloat(1, 10) * this.project.camera.currentScale,
           node.getBorderRadius(),
@@ -577,9 +588,7 @@ export class TextNodeRenderer {
         node.sizeAdjust === "manual"
           ? (node.rectangle.size.x - node.getPadding() * 2) * this.project.camera.currentScale
           : Infinity,
-        node.color.a === 1
-          ? colorInvert(node.color)
-          : colorInvert(this.project.stageStyleManager.currentStyle.Background),
+        textColor,
         1.5,
         undefined,
         node.fontFamily || undefined,

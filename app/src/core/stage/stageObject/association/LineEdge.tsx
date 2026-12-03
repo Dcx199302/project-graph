@@ -4,8 +4,10 @@ import {
   fishboneAxisPoint,
   fishboneAxisRectangle,
   type FishboneRoute,
+  type MindMapSide,
 } from "@/core/service/controlService/autoLayoutEngine/directedLayouts";
 import { Settings } from "@/core/service/Settings";
+import { getLayoutItem, getLayoutScope } from "@/core/stage/stageManager/basicMethods/sectionLayout";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Edge, type PreservedGraphLayout } from "@/core/stage/stageObject/association/Edge";
 import { EdgeCollisionBoxGetter } from "@/core/stage/stageObject/association/EdgeCollisionBoxGetter";
@@ -42,7 +44,21 @@ export class LineEdge extends Edge {
   public fishboneDirection?: Direction;
   @serializable
   public fishboneOrder?: number;
+  @serializable
+  public mindMapSide?: MindMapSide;
+  @serializable
+  public mindMapOrder?: number;
   public hasParallelLineEdge = false;
+  private layoutGeometry?: {
+    route: FishboneRoute | "mindMap";
+    direction: Direction;
+    underlineSource: boolean;
+    source: ConnectableEntity;
+    target: ConnectableEntity;
+    sourceRect: Rectangle;
+    targetRect: Rectangle;
+    lines: Line[];
+  };
 
   get collisionBox(): CollisionBox {
     return EdgeCollisionBoxGetter.getCollisionBox(this);
@@ -53,21 +69,74 @@ export class LineEdge extends Edge {
   }
 
   get fishboneLines(): Line[] | undefined {
-    if (this.graphLayout !== "fishbone" || !this.fishboneRoute || this.fixedEndpoints || this.shiftingIndex !== 0)
+    return this.graphLayout === "fishbone" ? this.layoutLines : undefined;
+  }
+
+  get layoutLines(): Line[] | undefined {
+    return this.getLayoutGeometry()?.lines;
+  }
+
+  get layoutEndpoints(): [ConnectableEntity, ConnectableEntity] | undefined {
+    const geometry = this.getLayoutGeometry();
+    return geometry && [geometry.source, geometry.target];
+  }
+
+  private getLayoutGeometry() {
+    if (this.shiftingIndex !== 0 || (this.fixedEndpoints && this.graphLayout === "fishbone")) return;
+    const route =
+      this.graphLayout === "fishbone"
+        ? this.fishboneRoute
+        : this.graphLayout === "bilateralMindMap" && this.mindMapSide !== undefined
+          ? "mindMap"
+          : undefined;
+    if (!route) return;
+    // 用布局中的分组边界接线，实际连接对象仍保留在组内。
+    const scope = getLayoutScope([this.source, this.target]);
+    const sourceItem = getLayoutItem(this.source, scope);
+    const targetItem = getLayoutItem(this.target, scope);
+    if (
+      !sourceItem ||
+      !targetItem ||
+      sourceItem === targetItem ||
+      sourceItem.isHiddenBySectionCollapse ||
+      targetItem.isHiddenBySectionCollapse
+    )
       return;
-    const direction = this.fishboneDirection ?? Direction.Right;
-    const source = fishboneAxisRectangle(this.source.collisionBox.getRectangle(), direction);
-    const target = fishboneAxisRectangle(this.target.collisionBox.getRectangle(), direction);
+    const direction = (route === "mindMap" ? this.mindMapSide : this.fishboneDirection) ?? Direction.Right;
+    const underlineSource =
+      route === "mindMap" && sourceItem instanceof TextNode && sourceItem.diagramLayout !== "bilateralMindMap";
+    const sourceRect = sourceItem.collisionBox.getRectangle();
+    const targetRect = targetItem.collisionBox.getRectangle();
+    const cached = this.layoutGeometry;
+    if (
+      cached?.route === route &&
+      cached.direction === direction &&
+      cached.underlineSource === underlineSource &&
+      cached.source === sourceItem &&
+      cached.target === targetItem &&
+      cached.sourceRect.location.equals(sourceRect.location) &&
+      cached.sourceRect.size.equals(sourceRect.size) &&
+      cached.targetRect.location.equals(targetRect.location) &&
+      cached.targetRect.size.equals(targetRect.size)
+    )
+      return cached;
+    const source = fishboneAxisRectangle(sourceRect, direction);
+    const target = fishboneAxisRectangle(targetRect, direction);
     if (source.right >= target.left) return;
 
     const above = target.center.y < source.center.y;
     let points: Vector[];
-    if (this.fishboneRoute === "spine") {
+    if (route === "mindMap") {
+      const start = underlineSource ? source.rightBottom : source.rightCenter;
+      const end = targetItem instanceof TextNode ? target.leftBottom : target.leftCenter;
+      const x = (start.x + end.x) / 2;
+      points = [start, new Vector(x, start.y), new Vector(x, end.y), end];
+    } else if (route === "spine") {
       const tap = new Vector(target.center.x, source.center.y);
       if (tap.y >= target.top && tap.y <= target.bottom) return;
       const boundary = above ? target.bottomCenter : target.topCenter;
       points = [source.rightCenter, tap, boundary];
-    } else if (this.fishboneRoute === "rib") {
+    } else if (route === "rib") {
       const start = above ? source.topCenter : source.bottomCenter;
       const end = target.leftCenter;
       const rise = Math.min(16, Math.abs(end.y - start.y));
@@ -79,9 +148,25 @@ export class LineEdge extends Edge {
       points = [start, new Vector(x, start.y), new Vector(x, end.y), end];
     }
     points = points.map((point) => fishboneAxisPoint(point, direction));
-    if (this.source instanceof ConnectPoint) points[0] = this.source.geometryCenter;
-    if (this.target instanceof ConnectPoint) points[points.length - 1] = this.target.geometryCenter;
-    return points.slice(1).flatMap((end, index) => (end.equals(points[index]) ? [] : [new Line(points[index], end)]));
+    if (sourceItem instanceof ConnectPoint) points[0] = sourceRect.center;
+    if (targetItem instanceof ConnectPoint) points[points.length - 1] = targetRect.center;
+    const lines = points
+      .slice(1)
+      .flatMap((end, index) => (end.equals(points[index]) ? [] : [new Line(points[index], end)]));
+    return (this.layoutGeometry = {
+      route,
+      direction,
+      underlineSource,
+      source: sourceItem,
+      target: targetItem,
+      sourceRect: sourceRect.clone(),
+      targetRect: targetRect.clone(),
+      lines,
+    });
+  }
+
+  override get isHiddenBySectionCollapse(): boolean {
+    return super.isHiddenBySectionCollapse && !this.layoutLines;
   }
 
   getNormalCurve(): SymmetryCurve {
@@ -130,8 +215,18 @@ export class LineEdge extends Edge {
   private _shiftingIndex: number = 0;
 
   protected override get adjustBodyLineSides(): boolean {
+    // 布局换边后，原先固定在背面的端点会让曲线折返。
+    const fixedOutsideMindMap =
+      this.fixedEndpoints &&
+      this.graphLayout !== "bilateralMindMap" &&
+      !(
+        this.source instanceof TextNode &&
+        this.source.isBilateralMindMapTopic &&
+        this.target instanceof TextNode &&
+        this.target.isBilateralMindMapTopic
+      );
     if (
-      this.fixedEndpoints ||
+      fixedOutsideMindMap ||
       this.hasParallelLineEdge ||
       Settings.lineStyle === "vertical" ||
       this.source === this.target ||
@@ -163,6 +258,8 @@ export class LineEdge extends Edge {
       fishboneRoute = undefined as FishboneRoute | undefined,
       fishboneDirection = undefined as Direction | undefined,
       fishboneOrder = undefined as number | undefined,
+      mindMapSide = undefined as MindMapSide | undefined,
+      mindMapOrder = undefined as number | undefined,
     },
     /** true表示解析状态，false表示解析完毕 */
     public unknown = false,
@@ -181,6 +278,8 @@ export class LineEdge extends Edge {
     this.fishboneRoute = fishboneRoute;
     this.fishboneDirection = fishboneDirection;
     this.fishboneOrder = fishboneOrder;
+    this.mindMapSide = mindMapSide;
+    this.mindMapOrder = mindMapOrder;
 
     this.adjustSizeByText();
   }
@@ -221,7 +320,7 @@ export class LineEdge extends Edge {
     if (this._shiftingIndex !== 0) {
       return new Rectangle(this.shiftingMidPoint.subtract(textSize.divide(2)), textSize);
     } else {
-      const labelLine = this.fishboneLines?.at(-1) ?? this.bodyLine;
+      const labelLine = this.layoutLines?.at(-1) ?? this.bodyLine;
       return new Rectangle(labelLine.midPoint().subtract(textSize.divide(2)), textSize);
     }
   }

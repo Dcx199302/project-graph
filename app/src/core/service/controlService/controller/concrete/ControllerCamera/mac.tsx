@@ -1,6 +1,5 @@
 import { Project } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
-import { Camera } from "@/core/stage/Camera";
 import { isMac } from "@/utils/platform";
 import { Vector } from "@graphif/data-structures";
 
@@ -48,79 +47,6 @@ export class ControllerCameraMac {
       // 无法检测出逻辑
       return false;
     }
-  }
-
-  private readonly FINGER_SCALE_MIN_DETECT_TIME = 2; // s
-  // 上次检测时间
-  private lastDetectTime = Date.now();
-
-  // 默认鼠标滚轮，否则mac鼠标用户一打开文件会缩放过于灵敏
-  private currentWheelMode: "fingerScale" | "mouseWheel" = "mouseWheel";
-  /**
-   * 检测识别双指缩放
-   * @param event
-   */
-  isTouchPadTwoFingerScale(event: WheelEvent): boolean {
-    // 上游已经筛选出了斜向移动，现在只需要区分 上下滚动是双指缩放触发的，还是滚轮触发的
-    /**
-     * 区分逻辑：
-     * 双指缩放的第一个触发大小的y通常不到1，极小概率是大于1的（很剧烈的双指缩放的时候）
-     * 鼠标滚轮滚动的触发大小的y通常是4.xxxxx一个小数（不开启平滑滚动）
-     *
-     * 如果触发了一个事件移动不到1，那么后续连续触发的多个事件中都按双指缩放算
-     */
-    const y = event.deltaY;
-    if (Math.abs(y) < 4) {
-      // 一定是双指缩放！
-      this.currentWheelMode = "fingerScale";
-      this.lastDetectTime = Date.now();
-      return true;
-    } else {
-      // 可能是滚轮，也可能是双指缩放的中间过程
-      const currentTime = Date.now();
-      const diffTime = currentTime - this.lastDetectTime;
-      if (diffTime > this.FINGER_SCALE_MIN_DETECT_TIME * 1000) {
-        // 间隔过大，认为是滚轮
-        this.currentWheelMode = "mouseWheel";
-        this.lastDetectTime = currentTime;
-        return false;
-      } else {
-        this.lastDetectTime = currentTime;
-        // 间隔时间太短，按照上一次的模式判断
-        if (this.currentWheelMode === "fingerScale") {
-          return true;
-        } else {
-          return false;
-        }
-      }
-    }
-  }
-
-  /**
-   * mac 触发在触摸板上双指缩放的事件
-   * @param event
-   */
-  handleTwoFingerScale(event: WheelEvent) {
-    // 获取触发滚轮的鼠标位置
-    const mouseLocation = new Vector(event.clientX, event.clientY);
-    // 计算鼠标位置在视野中的位置
-    const worldLocation = this.project.renderer.transformView2World(mouseLocation);
-    this.project.camera.targetLocationByScale = worldLocation;
-
-    // 构建幂函数 y = a ^ x
-    // const power = 1.02; // 1.05 有点敏感，1.01 有点迟钝
-    const power = Settings.macTrackpadScaleSensitivity * 0.14 + 1.01;
-    // y 是 camera 的currentScale
-    // 通过y反解x
-    const currnetCameraScale = this.project.camera.currentScale;
-    const x = Math.log(currnetCameraScale) / Math.log(power);
-    // x 根据滚轮事件来变化
-    const diffX = event.deltaY * -1;
-    const newX = x + diffX;
-    // 求解新的 camera scale
-    const newCameraScale = Math.pow(power, newX);
-    this.project.camera.targetScale = Camera.limitZoom(newCameraScale, currnetCameraScale);
-    // this.project.camera.setAllowScaleFollowMouseLocationTicks(2 * 60);
   }
 
   moveCameraByTouchPadTwoFingerMove(event: WheelEvent) {

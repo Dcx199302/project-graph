@@ -1,6 +1,7 @@
 import { Color, Vector } from "@graphif/data-structures";
 import { Line } from "@graphif/shapes";
 import { Project, service } from "@/core/Project";
+import { isOrthogonalDiagram } from "@/core/service/controlService/autoLayoutEngine/directedLayouts";
 import { ConnectionPulseEffect } from "@/core/service/feedbackService/effectEngine/concrete/ConnectionPulseEffect";
 import { EdgeCutEffect } from "@/core/service/feedbackService/effectEngine/concrete/EdgeCutEffect";
 import { Effect } from "@/core/service/feedbackService/effectEngine/effectObject";
@@ -210,11 +211,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
   }
 
   private shouldRenderTargetArrow(edge: LineEdge): boolean {
-    if (
-      edge.graphLayout === "bilateralMindMap" &&
-      edge.layoutLines &&
-      (!edge.arrowType || edge.arrowType === "default")
-    )
+    if (isOrthogonalDiagram(edge.graphLayout) && edge.layoutLines && (!edge.arrowType || edge.arrowType === "default"))
       return false;
     return !(Settings.hideArrowWhenPointingToConnectPoint && edge.target instanceof ConnectPoint);
   }

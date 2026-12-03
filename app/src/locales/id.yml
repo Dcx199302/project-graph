@@ -101,7 +101,7 @@ canvasToolbar:
     changed: Pilihan atau graf berubah selama penataan. Terapkan tata letak lagi.
     noWeightedTree: Pilih simpul awal dengan koneksi keluar atau beberapa simpul yang terhubung oleh garis berarah
     noFishbone: Pilih sembarang simpul pada pohon berarah atau beberapa simpul yang saling terhubung
-    noBilateralMindMap: Pilih sembarang simpul pada pohon berarah atau pilih seluruh pohon
+    noDirectedTree: Pilih sembarang simpul pada pohon berarah atau pilih seluruh pohon
   actions:
     createTextNodeFromCameraLocation: Tambah di tengah
     createTextNodeFromMouseLocation: Tambah di kursor
@@ -126,12 +126,17 @@ canvasToolbar:
     weightedTreeLayout: Tata letak berbobot
     fishboneLayout: Diagram tulang ikan
     bilateralMindMapLayout: Peta pikiran dua sisi
+    organizationChartLayout: Bagan organisasi
+    logicChartRightLayout: Bagan logika ke kanan
+    logicChartLeftLayout: Bagan logika ke kiri
     toggleDiagramLayout: Klik lagi tata letak yang aktif untuk kembali ke tata letak bebas
     textNodeToSection: Ubah jadi bagian
     unpackEntityFromSection: Bongkar
     folderSection: Lipat/Buka
     toggleSectionLock: Kunci/Buka kunci
     createTwinTextNode: Simpul kembar
+    splitTextNodes: Pisahkan simpul teks
+    mergeTextNodes: Gabungkan simpul teks
     createUndirectedEdgeFromEntities: Garis tak berarah
     createMTUEdgeConvex: Convex hull
     connectAllSelectedEntities: Hubungkan tiap pasangan
@@ -808,11 +813,8 @@ settings:
   scaleExponent:
     title: Kecepatan Zoom Tampilan
     description: |
-      "Kelipatan Zoom Saat Ini" akan terus mendekati "Kelipatan Zoom Target" dengan tingkat tertentu secara tak terhingga
-      Saat cukup dekat (kurang dari 0,0001), zoom akan berhenti secara otomatis
-      Nilai 1 berarti zoom akan selesai seketika, tanpa efek transisi di tengah
-      Nilai 0 berarti zoom tidak akan pernah selesai, dapat mensimulasikan efek kunci
-      Perhatian: Jika Anda merasa lag saat zoom, atur ke 1
+      Mengatur seberapa cepat tampilan mendekati tingkat zoom target. Zoom selesai secara otomatis saat mendekati target agar garis tidak berkedip.
+      Atur ke 1 untuk langsung menerapkan target, atau 0 untuk mengunci jenis zoom ini.
   cameraZoomInLimitBehavior:
     title: Perilaku Saat Zoom-In Maksimum
     description: |
@@ -1716,15 +1718,6 @@ controlSettingsGroup:
   generateKeyboardLayout:
     title: Generate Keyboard Layout
     description: Generate a keyboard layout image based on current shortcut keys
-  generateNodeGraphByText:
-    title: Generate Graph from Text
-    description: Automatically generate a graph structure from plain text relationship descriptions
-  generateNodeMermaidByText:
-    title: Generate from Mermaid
-    description: Generate nested structure from Mermaid format text
-  generateNodeTreeByMarkdown:
-    title: Generate Tree from Markdown
-    description: Generate tree structure from Markdown heading hierarchy
   generateNodeTreeByText:
     title: Generate Tree from Text
     description: Generate tree structure from indented plain text
@@ -1770,12 +1763,6 @@ controlSettingsGroup:
   openAppearanceSettings:
     title: Open Appearance Settings
     description: Open the appearance and theme settings page
-  openAttachmentsWindow:
-    title: Open Attachments Manager
-    description: Open the attachments manager window
-  openBackgroundManagerWindow:
-    title: Open Background Manager
-    description: Open the background manager window
   openCacheFolder:
     title: Open Cache Folder
     description: Open the application cache folder in the file manager
@@ -1806,15 +1793,9 @@ controlSettingsGroup:
   openLogicNodeDocs:
     title: Open Logic Node Docs
     description: Open the documentation for logic nodes
-  openLogicNodePanel:
-    title: Open Logic Node Panel
-    description: Open the logic node editing panel
   openOfficialDocs:
     title: Official Docs
     description: Open Project Graph official documentation in the browser
-  openReferencesWindow:
-    title: Open References Manager
-    description: Open the references manager window
   collaborationSub:
     title: Kolaborasi
     description: Fitur terkait kolaborasi
@@ -1918,6 +1899,30 @@ visualSettingsGroup:
 keyBinds:
   title: Pengikatan Pintasan
   none: Tidak Ada Pintasan
+  generateNodeGraphByText:
+    title: Generate Graph from Text
+    description: Automatically generate a graph structure from plain text relationship descriptions
+  generateNodeMermaidByText:
+    title: Generate from Mermaid
+    description: Generate nested structure from Mermaid format text
+  generateNodeTreeByMarkdown:
+    title: Generate Tree from Markdown
+    description: Generate tree structure from Markdown heading hierarchy
+  openAttachmentsWindow:
+    title: Open Attachments Manager
+    description: Open the attachments manager window
+  openBackgroundManagerWindow:
+    title: Open Background Manager
+    description: Open the background manager window
+  openLogicNodePanel:
+    title: Open Logic Node Panel
+    description: Open the logic node editing panel
+  openReferencesWindow:
+    title: Open References Manager
+    description: Open the references manager window
+  toggleCommandPalette:
+    title: Palet Perintah
+    description: Cari fitur, pintasan papan ketik, dan berkas yang baru dibuka
   test:
     title: Tes
     description: |

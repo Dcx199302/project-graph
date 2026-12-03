@@ -3,6 +3,8 @@ import { KeyBindsUI, type KeyBindIcon } from "@/core/service/controlService/shor
 import { allKeyBinds } from "@/core/service/controlService/shortcutKeysEngine/shortcutKeysRegister";
 import { ColorManager } from "@/core/service/feedbackService/ColorManager";
 import { Settings } from "@/core/service/Settings";
+import type { DiagramLayout } from "@/core/stage/stageObject/abstract/ConnectableEntity";
+import { TabWorkspace } from "@/core/TabWorkspace";
 import { activeTabAtom, isClassroomModeAtom, store } from "@/state";
 import { cn } from "@/utils/cn";
 import { formatKeyBindSequenceToString } from "@/utils/keyDisplay";
@@ -28,6 +30,7 @@ import {
   ListTree,
   Minus,
   MousePointer,
+  Network,
   Plus,
   Waypoints,
 } from "lucide-react";
@@ -70,8 +73,17 @@ const alignRows = [
   ],
 ] as const;
 const layoutRows = [["layoutToSquare", "layoutToSquareVertical", "rectangleLayout"]] as const;
-const fishboneAction = "fishboneLayout";
-const bilateralMindMapAction = "bilateralMindMapLayout";
+const diagramRows = [
+  ["fishboneLayout", "bilateralMindMapLayout"],
+  ["organizationChartLayout", "logicChartRightLayout", "logicChartLeftLayout"],
+] as const;
+const diagramActions = new Map<string, { layout: DiagramLayout; Icon: KeyBindIcon; iconClass?: string }>([
+  ["fishboneLayout", { layout: "fishbone", Icon: FishSymbol }],
+  ["bilateralMindMapLayout", { layout: "bilateralMindMap", Icon: Waypoints }],
+  ["organizationChartLayout", { layout: "organizationChart", Icon: Network }],
+  ["logicChartRightLayout", { layout: "logicChartRight", Icon: ListTree }],
+  ["logicChartLeftLayout", { layout: "logicChartLeft", Icon: ListTree, iconClass: "-scale-x-100" }],
+]);
 
 const modifierMenus = {
   Alt: { category: "align", modifier: "altKey", badge: isMac ? "⌥" : "Alt", rows: alignRows },
@@ -108,7 +120,7 @@ const categories = [
   {
     id: "layout",
     Icon: LayoutGrid,
-    rows: [...layoutRows, [fishboneAction, bilateralMindMapAction]],
+    rows: [...layoutRows, ...diagramRows],
   },
   {
     id: "connect",
@@ -133,10 +145,19 @@ const fontSizeRow = [
   "increaseFontSize",
   "decreaseFontSize",
 ];
+const discoveryRows = [
+  ["toggleCommandPalette"],
+  ["generateNodeTreeByMarkdown", "generateNodeMermaidByText", "generateNodeGraphByText"],
+  ["splitTextNodes", "mergeTextNodes", "dagGraphAdjust"],
+  ["openOutlineWindow", "clickTagPanelButton", "openLogicNodePanel"],
+  ["openReferencesWindow", "openAttachmentsWindow", "openBackgroundManagerWindow"],
+] as const;
+const discoveryActions = new Set<string>(discoveryRows.flat());
 const moreRows = [
   ["undo", "redo", "deleteSelectedStageObjects", "tidyTreeLayout"],
   ["textNodeToSection", "unpackEntityFromSection", "folderSection", "toggleSectionLock", "createTwinTextNode"],
   fontSizeRow,
+  ...discoveryRows,
 ] as const;
 const directActionRows = [["jumpToSelectedEntities", "packEntityToSection"]] as const;
 const toolbarShortcutHints = {
@@ -212,20 +233,20 @@ function stopCanvasKeys(event: ReactKeyboardEvent) {
 }
 
 function runToolbarAction(id: string, project: Project) {
+  if (discoveryActions.has(id) && store.get(activeTabAtom) !== project) TabWorkspace.focus(project.id);
   project.controller.resetCountdownTimer();
-  if (id === fishboneAction || id === bilateralMindMapAction) {
-    const fishbone = id === fishboneAction;
-    const active = fishbone
-      ? project.layoutManager.isSelectedFishbone?.()
-      : project.layoutManager.isSelectedBilateralMindMap?.();
+  const diagram = diagramActions.get(id);
+  if (diagram) {
+    const { layout } = diagram;
+    const active = project.layoutManager.isSelectedDiagram(layout);
     const applied = active
-      ? project.layoutManager.cancelSelectedDiagram(fishbone ? "fishbone" : "bilateralMindMap")
-      : fishbone
-        ? project.layoutManager.layoutSelectedFishbone()
-        : project.layoutManager.layoutSelectedBilateralMindMap();
+      ? project.layoutManager.cancelSelectedDiagram(layout)
+      : project.layoutManager.layoutSelectedDiagram(layout);
     if (!applied) {
       toast.warning(
-        i18next.t(fishbone ? "canvasToolbar:layoutError.noFishbone" : "canvasToolbar:layoutError.noBilateralMindMap"),
+        i18next.t(
+          layout === "fishbone" ? "canvasToolbar:layoutError.noFishbone" : "canvasToolbar:layoutError.noDirectedTree",
+        ),
       );
     }
     project.loop();
@@ -601,7 +622,8 @@ function ToolbarCategory({
         portalContainer={boundary}
         className={cn(
           "pointer-events-auto z-30 max-h-(--radix-popover-content-available-height) w-max max-w-(--radix-popover-content-available-width) overflow-auto p-1",
-          showActionDescription && "min-w-[min(16rem,var(--radix-popover-content-available-width))]",
+          showActionDescription &&
+            "max-w-[min(30rem,var(--radix-popover-content-available-width))] min-w-[min(16rem,var(--radix-popover-content-available-width))]",
         )}
         onPointerEnter={onEnterContent}
         onPointerLeave={() => {
@@ -663,6 +685,7 @@ function ToolbarActions({
 
   useEffect(() => {
     const ids = rows.flat();
+    const diagrams = ids.flatMap((id) => diagramActions.get(id)?.layout ?? []);
     const summarize = () =>
       [
         project.stageManager.getSelectionSummary(),
@@ -671,8 +694,7 @@ function ToolbarActions({
         ids.includes("redo") && project.historyManager.canRedo,
         ids.includes("jumpToSelectedEntities") && project.controller.layerMoving.canJump(),
         ids.includes("jumpToSelectedEntities") && project.controller.layerMoving.isActive,
-        ids.includes(fishboneAction) && project.layoutManager.isSelectedFishbone?.(),
-        ids.includes(bilateralMindMapAction) && project.layoutManager.isSelectedBilateralMindMap?.(),
+        ...diagrams.map((layout) => project.layoutManager.isSelectedDiagram(layout)),
       ].join("|");
     let previous = summarize();
     const timer = setInterval(() => {
@@ -703,32 +725,25 @@ function ToolbarActions({
         <Fragment key={row[0]}>
           {row !== rows[0] && <Separator className="my-0.5" />}
           <div className={cn("flex gap-0.5", !row.includes(verticalSeparator) && "flex-wrap")}>
-            {row.map((id, index) =>
-              id === verticalSeparator ? (
+            {row.map((id, index) => {
+              const diagram = diagramActions.get(id);
+              return id === verticalSeparator ? (
                 <Separator
                   key={index}
                   orientation="vertical"
                   className="mx-0.5 self-center data-[orientation=vertical]:h-5"
                 />
-              ) : id === fishboneAction || id === bilateralMindMapAction ? (
+              ) : diagram ? (
                 <Button
                   key={id}
                   variant="ghost"
                   size="sm"
-                  aria-pressed={
-                    (id === fishboneAction
-                      ? project.layoutManager.isSelectedFishbone?.()
-                      : project.layoutManager.isSelectedBilateralMindMap?.()) ?? false
-                  }
+                  aria-pressed={project.layoutManager.isSelectedDiagram(diagram.layout)}
                   className="aria-pressed:bg-accent"
                   title={t("canvasToolbar:actions.toggleDiagramLayout")}
                   onClick={() => onRun(id)}
                 >
-                  {id === fishboneAction ? (
-                    <FishSymbol data-icon="inline-start" />
-                  ) : (
-                    <Waypoints data-icon="inline-start" />
-                  )}
+                  <diagram.Icon className={diagram.iconClass} data-icon="inline-start" />
                   {t(`canvasToolbar:actions.${id}`)}
                 </Button>
               ) : (
@@ -747,8 +762,8 @@ function ToolbarActions({
                     }
                   }}
                 />
-              ),
-            )}
+              );
+            })}
           </div>
         </Fragment>
       ))}
@@ -802,8 +817,11 @@ function ToolbarAction({
     typeof available === "boolean"
       ? !available
       : asyncResult?.version !== selectionVersion || asyncResult.binding !== binding || !asyncResult.allowed;
-  const label = t(`keyBinds:${id}.title`);
-  const tooltipLabel = t(`actions.${id}`, { defaultValue: label });
+  const title = t(`keyBinds:${id}.title`);
+  const tooltipLabel = t(`actions.${id}`, { defaultValue: title });
+  const showLabel = discoveryActions.has(id);
+  const label = showLabel ? tooltipLabel : title;
+  const description = showLabel ? t(`keyBinds:${id}.description`, { defaultValue: "" }).trim() : undefined;
   const isFontSizeAction = fontSizeRow.includes(id);
   const shortcut = binding?.key ? formatToolbarActionShortcut(id, binding.key) : "";
   const menuShortcut = actionShortcuts.get(id);
@@ -831,13 +849,18 @@ function ToolbarAction({
               </kbd>
             </>
           )}
+          {description && <span className="mt-1 block max-w-56 whitespace-normal">{description}</span>}
         </>
       }
     >
       <span
-        className="focus-visible:ring-ring/50 inline-flex shrink-0 rounded-md focus-visible:ring-[3px]"
+        className={cn(
+          "focus-visible:ring-ring/50 inline-flex shrink-0 rounded-md focus-visible:ring-[3px]",
+          showLabel && "max-w-full",
+        )}
         role={disabled ? "group" : undefined}
         aria-label={disabled ? label : undefined}
+        aria-description={disabled ? description : undefined}
         aria-disabled={disabled || undefined}
         tabIndex={disabled ? 0 : undefined}
         onPointerEnter={(event) => {
@@ -848,15 +871,21 @@ function ToolbarAction({
         }}
       >
         <Button
-          size="icon"
+          size={showLabel ? "sm" : "icon"}
           variant={pressed ? "default" : "ghost"}
-          className={cn("relative size-8", isFontSizeAction && "h-9 w-auto max-w-14 min-w-8 flex-col gap-0.5 px-1")}
+          className={cn(
+            "relative",
+            showLabel ? "h-auto min-h-8 min-w-0 py-1 text-start whitespace-normal" : "size-8",
+            isFontSizeAction && "h-9 w-auto max-w-14 min-w-8 flex-col gap-0.5 px-1",
+          )}
           disabled={disabled}
           aria-label={label}
+          aria-description={description}
           aria-pressed={pressed}
           onClick={() => onRun(id)}
         >
           <Icon data-icon="inline-start" />
+          {showLabel && <span>{label}</span>}
           {shortcutBadge && (
             <kbd
               aria-hidden="true"

@@ -11,6 +11,7 @@ import { Rectangle } from "@graphif/shapes";
 import { toast } from "sonner";
 
 type CameraView = { location: Vector; scale: number };
+const wheelZoomDurationMs = 72;
 
 /**
  * 摄像机
@@ -69,6 +70,7 @@ export class Camera {
   currentScale: number = 1;
   /** 目标镜头缩放比例 */
   targetScale: number = 1;
+  private wheelZoom?: { targetScale: number; endTime: number; lastFrameTime: number };
 
   /**
    * 震动特效导致的位置偏移
@@ -189,18 +191,7 @@ export class Camera {
     this.speed = this.speed.add(power).add(friction);
     this.location = this.location.add(this.speed);
 
-    // 处理缩放
-    // 缩放的过程中应该维持摄像机中心点和鼠标滚轮交互位置的相对视野坐标的 不变性
-
-    /** 鼠标交互位置的view坐标系相对于画面左上角的坐标 */
-    const diffViewVector = this.project.renderer.transformWorld2View(this.targetLocationByScale);
-    const previousScale = this.currentScale;
-    this.dealCameraScaleInTick();
-    if (Settings.scaleCameraByMouseLocation && this.currentScale !== previousScale) {
-      if (this.tickNumber > this.allowScaleFollowMouseLocationTicks) {
-        this.setLocationByOtherLocation(this.targetLocationByScale, diffViewVector);
-      }
-    }
+    this.advanceZoom();
     if (this.isStartZoomIn) {
       this.targetScale = Camera.limitZoom(this.targetScale * 1.05, this.currentScale);
     }
@@ -239,19 +230,6 @@ export class Camera {
   public isStartZoomOut: boolean = false;
 
   /**
-   * 修改摄像机位置，但是通过一种奇特的方式来修改
-   * 将某个世界坐标位置对准当前的某个视野坐标位置，来修改摄像机位置
-   * @param otherWorldLocation
-   * @param viewLocation
-   */
-  private setLocationByOtherLocation(otherWorldLocation: Vector, viewLocation: Vector) {
-    const otherLocationView = this.project.renderer.transformWorld2View(otherWorldLocation);
-    const leftTopLocationWorld = this.project.renderer.transformView2World(otherLocationView.subtract(viewLocation));
-    const rect = this.project.renderer.getCoverWorldRectangle();
-    this.location = leftTopLocationWorld.add(rect.size.divide(2));
-  }
-
-  /**
    * 强制清除移动动力命令
    * 防止无限滚屏
    */
@@ -264,6 +242,7 @@ export class Camera {
    * 清除移动动力、速度、缩放操作
    */
   stopImmediately() {
+    this.wheelZoom = undefined;
     this.targetScale = this.currentScale;
     this.accelerateCommander = Vector.getZero();
     this.speed = Vector.getZero();
@@ -276,11 +255,23 @@ export class Camera {
     if (!Number.isFinite(scaleFactor) || scaleFactor <= 0) return;
     const anchor = this.project.renderer.transformView2World(previous);
     this.stopImmediately();
-    this.currentScale = Camera.limitZoom(this.currentScale * scaleFactor, this.currentScale);
-    this.targetScale = this.currentScale;
+    this.currentScale = this.targetScale = Camera.limitZoom(this.currentScale * scaleFactor, this.currentScale);
     const center = new Vector(this.project.renderer.w / 2, this.project.renderer.h / 2);
     this.location = anchor.subtract(current.subtract(center).subtract(this.shakeLocation).divide(this.currentScale));
     this.targetLocationByScale = anchor;
+  }
+
+  smoothWheelZoom(scale: number, point: Vector) {
+    const now = performance.now();
+    const previous = this.wheelZoom;
+    this.wheelZoom = {
+      targetScale: scale,
+      endTime: now + wheelZoomDurationMs,
+      lastFrameTime:
+        previous?.targetScale === this.targetScale && now < previous.endTime ? previous.lastFrameTime : now,
+    };
+    this.targetLocationByScale = this.project.renderer.transformView2World(point);
+    this.targetScale = scale;
   }
 
   panByViewDelta(delta: Vector) {
@@ -288,31 +279,46 @@ export class Camera {
     this.location = this.location.add(delta.divide(this.currentScale));
   }
 
-  /**
-   * 单纯缩放镜头
-   * 让currentScale不断逼近targetScale
-   * @returns 缩放前后变化的比值
-   */
-  private dealCameraScaleInTick() {
-    // 直接手势已经设置了精确缩放值，不能再由逐帧舍入改变它。
-    if (this.currentScale === this.targetScale) return 1;
-    let newCurrentScale = this.currentScale;
-
-    if (this.currentScale < this.targetScale) {
-      newCurrentScale = Math.min(
-        this.currentScale + (this.targetScale - this.currentScale) * Settings.scaleExponent,
-        this.targetScale,
-      );
-    } else if (this.currentScale > this.targetScale) {
-      newCurrentScale = Math.max(
-        this.currentScale - (this.currentScale - this.targetScale) * Settings.scaleExponent,
-        this.targetScale,
-      );
+  private advanceZoom() {
+    const delta = this.targetScale - this.currentScale;
+    const distance = Math.abs(delta);
+    let speed = Settings.scaleExponent;
+    if (delta === 0 || speed === 0) {
+      this.wheelZoom = undefined;
+      return;
     }
-    const diff = newCurrentScale / this.currentScale;
-    this.currentScale = newCurrentScale;
 
-    return diff;
+    const wheelZoom = this.wheelZoom?.targetScale === this.targetScale ? this.wheelZoom : undefined;
+    this.wheelZoom = wheelZoom;
+    if (wheelZoom) {
+      const now = performance.now();
+      const remaining = Math.max(0, wheelZoom.endTime - now);
+      // 延续上一帧的进度，连续滚动时也能推进缓动，最后一个有效增量后按时收尾。
+      const previousRemaining = wheelZoom.endTime - wheelZoom.lastFrameTime;
+      speed = Math.max(speed, 1 - (remaining / previousRemaining) ** 3);
+      wheelZoom.lastFrameTime = now;
+    }
+
+    const renderer = this.project.renderer;
+    const anchor =
+      Settings.scaleCameraByMouseLocation && (wheelZoom || this.tickNumber > this.allowScaleFollowMouseLocationTicks)
+        ? renderer.transformWorld2View(this.targetLocationByScale)
+        : undefined;
+    const x = anchor?.x ?? renderer.w / 2;
+    const y = anchor?.y ?? renderer.h / 2;
+    const farthestEdge = Math.max(1, x, renderer.w - x, y, renderer.h - y);
+    const onePixel = this.currentScale / farthestEdge;
+    // 短缓动在剩余位移不到半个像素时直接收尾，其余缩放保留原有的最小步长。
+    const step = wheelZoom ? distance * speed : Math.max(distance * speed, onePixel);
+    if (distance <= step || (wheelZoom && distance <= onePixel / 2)) {
+      this.currentScale = this.targetScale;
+      this.wheelZoom = undefined;
+    } else {
+      this.currentScale += Math.sign(delta) * step;
+    }
+    if (anchor) {
+      this.location = this.location.add(this.targetLocationByScale.subtract(renderer.transformView2World(anchor)));
+    }
   }
 
   // 确保这个函数在软件打开的那一次调用

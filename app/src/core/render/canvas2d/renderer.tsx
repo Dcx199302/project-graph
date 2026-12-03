@@ -1,6 +1,7 @@
 import { Project, service } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
+import { usesDiagramUnderlines } from "@/core/service/controlService/autoLayoutEngine/directedLayouts";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
@@ -53,21 +54,30 @@ export class Renderer {
   // 上一次记录的fps数值
   fps = 0;
 
-  /**
-   * 解决Canvas模糊问题
-   * 它能让画布的大小和屏幕的大小保持一致
-   */
   resizeWindow(newW: number, newH: number) {
+    if (newW <= 0 || newH <= 0 || !this.resizeCanvas(newW, newH)) return;
+    // 修改画布尺寸会清空位图，必须在浏览器合成这一帧之前重绘。
+    this.renderFrame();
+  }
+
+  private resizeCanvas(newW: number, newH: number): boolean {
     const scale = window.devicePixelRatio || 1;
-    if (this.w === newW && this.h === newH && this.pixelRatio === scale) return;
+    if (this.w === newW && this.h === newH && this.pixelRatio === scale) return false;
     this.w = newW;
     this.h = newH;
     this.pixelRatio = scale;
-    this.project.canvas.element.width = newW * scale;
-    this.project.canvas.element.height = newH * scale;
-    this.project.canvas.element.style.width = `${newW}px`;
-    this.project.canvas.element.style.height = `${newH}px`;
-    this.project.canvas.ctx.scale(scale, scale);
+    const { element, ctx } = this.project.canvas;
+    const { imageSmoothingEnabled, imageSmoothingQuality } = ctx;
+    const width = Math.round(newW * scale);
+    const height = Math.round(newH * scale);
+    if (element.width !== width) element.width = width;
+    if (element.height !== height) element.height = height;
+    element.style.width = `${newW}px`;
+    element.style.height = `${newH}px`;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.imageSmoothingEnabled = imageSmoothingEnabled;
+    ctx.imageSmoothingQuality = imageSmoothingQuality;
+    return true;
   }
 
   // 确保这个函数在软件打开的那一次调用
@@ -89,10 +99,13 @@ export class Renderer {
   }
 
   private tick_() {
-    if (this.pixelRatio !== (window.devicePixelRatio || 1)) {
-      this.resizeWindow(this.w, this.h);
-    }
+    this.resizeCanvas(this.w, this.h);
     this.updateFPS();
+    this.renderFrame();
+  }
+
+  private renderFrame() {
+    this.frameIndex++;
     const viewRectangle = this.getCoverWorldRectangle();
     this.renderBackground();
     this.renderMainStageElements(viewRectangle);
@@ -728,7 +741,7 @@ export class Renderer {
       const ctx = this.project.canvas.ctx;
       ctx.save();
       const isMindMapLine =
-        association instanceof LineEdge && association.graphLayout === "bilateralMindMap" && association.layoutLines;
+        association instanceof LineEdge && usesDiagramUnderlines(association.graphLayout) && association.layoutLines;
       const showPorts =
         association === selectedEdge && association instanceof LineEdge && !association.isHiddenBySectionCollapse;
       // 连线在图片上方绘制，但不能覆盖端点文本；逐个裁剪也能处理节点重叠。
@@ -805,7 +818,6 @@ export class Renderer {
     const deltaTime = (now - this.lastTime) / 1000; // s
     this.deltaTime = deltaTime;
 
-    this.frameIndex++;
     const currentTime = performance.now();
     this.frameCount++;
     if (currentTime - this.lastTime > 1000) {

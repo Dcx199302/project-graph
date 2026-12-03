@@ -17,7 +17,7 @@ import { RectangleRenderEffect } from "../../feedbackService/effectEngine/concre
 import { SoundService } from "../../feedbackService/SoundService";
 import { Settings } from "../../Settings";
 import { mindMapChildFontLevel } from "../autoLayoutEngine/mainTick";
-import { mindMapSpacing } from "../autoLayoutEngine/directedLayouts";
+import { getTreeDiagramDirection, isOrthogonalDiagram, mindMapSpacing } from "../autoLayoutEngine/directedLayouts";
 
 const growthDirections = { right: Direction.Right, left: Direction.Left, up: Direction.Up, down: Direction.Down };
 
@@ -129,6 +129,11 @@ export class KeyboardOnlyTreeEngine {
     const explicit = this.preDirectionCacheMap.get(node.uuid);
     if (explicit) return explicit;
     if (layout === "dag") return "right";
+    const treeDirection = getTreeDiagramDirection(layout);
+    if (treeDirection !== undefined) {
+      if (treeDirection === Direction.Down) return "down";
+      return treeDirection === Direction.Left ? "left" : "right";
+    }
     if (layout === "fishbone") {
       if (node.diagramLayout === "fishbone") {
         const branch = this.project.graphMethods
@@ -655,7 +660,7 @@ export class KeyboardOnlyTreeEngine {
         this.project.camera.bombMove(newNode.collisionBox.getRectangle().center, 5);
         break;
       case "resetToTree":
-        if (layout === "fishbone" || layout === "bilateralMindMap") {
+        if (layout === "fishbone" || isOrthogonalDiagram(layout)) {
           const center = newNode.collisionBox.getRectangle().center;
           if (!this.project.renderer.getCoverWorldRectangle().isPointIn(center))
             this.project.camera.bombMove(center, 5);
@@ -779,7 +784,7 @@ export class KeyboardOnlyTreeEngine {
         this.project.camera.bombMove(newNode.collisionBox.getRectangle().center, 5);
         break;
       case "resetToTree": {
-        if (layout === "fishbone" || layout === "bilateralMindMap") {
+        if (layout === "fishbone" || isOrthogonalDiagram(layout)) {
           const center = newNode.collisionBox.getRectangle().center;
           if (!this.project.renderer.getCoverWorldRectangle().isPointIn(center))
             this.project.camera.bombMove(center, 5);

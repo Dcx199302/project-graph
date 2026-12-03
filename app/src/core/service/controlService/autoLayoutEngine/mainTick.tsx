@@ -15,6 +15,8 @@ import {
   approachesMindMapLeafVertically,
   fishboneAxisPoint,
   getMindMapSiblingRows,
+  getTreeDiagramDirection,
+  isOrthogonalDiagram,
   layoutManagedDiagram,
   layoutVerticalMindMap,
   mindMapDepthScale,
@@ -23,7 +25,8 @@ import {
   type DiagramPlan,
   type FishboneRoute,
   type MindMapBranch,
-  type MindMapSide,
+  type TreeDiagramDirection,
+  usesDiagramUnderlines,
 } from "./directedLayouts";
 
 export type DAGLayoutResult = {
@@ -173,12 +176,14 @@ export class AutoLayout {
     }
     this.mindMapTopics.clear();
     for (const [root, { edges, bounds }] of this.diagramSnapshots) {
-      if (root.diagramLayout !== "bilateralMindMap") continue;
-      for (const item of bounds.keys()) {
-        if (item instanceof TextNode) this.mindMapTopics.set(item, false);
+      if (!usesDiagramUnderlines(root.diagramLayout)) continue;
+      if (root.diagramLayout === "bilateralMindMap") {
+        for (const item of bounds.keys()) {
+          if (item instanceof TextNode) this.mindMapTopics.set(item, false);
+        }
       }
       for (const edge of edges.keys()) {
-        if (!(edge instanceof LineEdge) || edge.graphLayout !== "bilateralMindMap") continue;
+        if (!(edge instanceof LineEdge) || edge.graphLayout !== root.diagramLayout) continue;
         const topic = edge.layoutEndpoints?.[1];
         if (topic instanceof TextNode) this.mindMapTopics.set(topic, true);
       }
@@ -267,7 +272,7 @@ export class AutoLayout {
         edge.mindMapOrder = undefined;
       }
       if (wasRouted && edge.graphLayout === "fishbone") edge.graphLayout = undefined;
-      if (edge.graphLayout === "bilateralMindMap") edge.graphLayout = undefined;
+      if (isOrthogonalDiagram(edge.graphLayout)) edge.graphLayout = undefined;
     }
     const camera = this.project.camera;
     const viewportDelta = viewportAnchor?.node.collisionBox.getRectangle().center.subtract(viewportAnchor.center);
@@ -316,14 +321,14 @@ export class AutoLayout {
     if (!(node instanceof ConnectableEntity) || !this.diagramSnapshots.size) return false;
     for (const [root, diagram] of this.getManagedDiagrams()) {
       const layout = root.diagramLayout!;
-      const mindMap = layout === "bilateralMindMap";
+      const orthogonal = isOrthogonalDiagram(layout);
       const members = [...diagram.bounds.keys()];
       const scope = getLayoutScope(members);
       if (getLayoutItem(node, scope) !== node) continue;
       const edges = [...diagram.edges.keys()].filter((edge) => edge instanceof LineEdge);
       const layoutRoot = getLayoutItem(root, scope);
       const directionOf = (edge: LineEdge) => {
-        if (mindMap) return edge.graphLayout === layout ? edge.mindMapSide : undefined;
+        if (orthogonal) return edge.graphLayout === layout ? edge.mindMapSide : undefined;
         if (edge.fishboneDirection !== undefined) return edge.fishboneDirection;
         if (edge.fishboneRoute) return Direction.Right;
         if (edge.graphLayout !== "fishbone" || getLayoutItem(edge.source, scope) !== layoutRoot) return;
@@ -339,7 +344,7 @@ export class AutoLayout {
       if (!parentEdge) continue;
       const parent = getLayoutItem(parentEdge.source, scope)!;
       const direction = directionOf(parentEdge)!;
-      const canChangeSide = mindMap && parent === layoutRoot;
+      const canChangeSide = layout === "bilateralMindMap" && parent === layoutRoot;
       const byTarget = new Map<ConnectableEntity, LineEdge>();
       for (const edge of edges) {
         const side = directionOf(edge);
@@ -361,12 +366,12 @@ export class AutoLayout {
           byTarget.set(target, edge);
         }
       }
-      if (!byTarget.has(node) || (!mindMap && byTarget.size < 2)) return false;
+      if (!byTarget.has(node) || (!orthogonal && byTarget.size < 2)) return false;
 
-      const orderOf = (edge: LineEdge) => (mindMap ? edge.mindMapOrder : edge.fishboneOrder) ?? Infinity;
+      const orderOf = (edge: LineEdge) => (orthogonal ? edge.mindMapOrder : edge.fishboneOrder) ?? Infinity;
       const siblings = [...byTarget].sort(([, a], [, b]) => orderOf(a) - orderOf(b)).map(([target]) => target);
       const previous = this.diagramSnapshots.get(root);
-      if (mindMap) {
+      if (orthogonal) {
         const before = (target: ConnectableEntity) => previous?.bounds.get(target) ?? diagram.bounds.get(target)!;
         const drop = diagram.bounds.get(node)!.center;
         const origin = before(node).center;
@@ -375,9 +380,12 @@ export class AutoLayout {
         if (canChangeSide && drop.x !== rootX) side = drop.x < rootX ? Direction.Left : Direction.Right;
         const currentOrder = siblings.filter((target) => directionOf(byTarget.get(target)!) === side);
         const peers = currentOrder.filter((target) => target !== node);
+        const crossAxis = direction === Direction.Down ? "x" : "y";
         const index = peers.findIndex((target) => {
-          const y = before(target).center.y;
-          return y > drop.y || (y === drop.y && drop.y <= origin.y);
+          const coordinate = before(target).center[crossAxis];
+          return (
+            coordinate > drop[crossAxis] || (coordinate === drop[crossAxis] && drop[crossAxis] <= origin[crossAxis])
+          );
         });
         peers.splice(index < 0 ? peers.length : index, 0, node);
         if (side !== direction || peers.some((target, i) => target !== currentOrder[i])) {
@@ -1190,7 +1198,7 @@ export class AutoLayout {
   }
 
   public autoLayoutGraph(entities: ConnectableEntity[], layout: GraphLayout): boolean {
-    if (layout === "bilateralMindMap") return this.applyManagedDiagram(entities, layout);
+    if (isOrthogonalDiagram(layout)) return this.applyManagedDiagram(entities, layout);
     return this.applyGraphLayout(entities, layout, this.project.stageManager.getEdges(), true);
   }
 
@@ -1266,9 +1274,9 @@ export class AutoLayout {
     const incoming = new Map(nodes.map(({ id }) => [id, new Set<string>()]));
     const directEdges: Edge[] = [];
     const fishboneDirections = new Map<string, Direction>();
-    const mindMapSides = new Map<string, MindMapSide>();
+    const mindMapSides = new Map<string, TreeDiagramDirection>();
     const horizontalRibs = new Set<string>();
-    const sourceEdgeWidths = new Map<string, number>();
+    const sourceArrowClearances = new Map<string, number>();
     const siblingOrders = new Map<string, Map<string, number>>();
     for (const edge of edges) {
       const source = getItem(edge.source)!;
@@ -1294,10 +1302,16 @@ export class AutoLayout {
       const targetNormal = hasFixedPorts ? Edge.getNormalVectorByRate(edge.targetRectangleRate) : null;
       const fromDirection = sourceNormal ?? targetNormal?.multiply(-1);
       const toDirection = targetNormal ?? sourceNormal?.multiply(-1);
+      if (
+        edge instanceof LineEdge &&
+        (layout === "fishbone" ||
+          (isOrthogonalDiagram(layout) &&
+            (edge.arrowType === "hollow-triangle" || edge.arrowType === "filled-triangle")))
+      ) {
+        const clearance = (edge.arrowType === "default" || !edge.arrowType ? 10 : 16) * edge.edgeWidth;
+        sourceArrowClearances.set(from, Math.max(sourceArrowClearances.get(from) ?? 0, clearance));
+      }
       if (layout === "fishbone") {
-        if (edge instanceof LineEdge) {
-          sourceEdgeWidths.set(from, Math.max(sourceEdgeWidths.get(from) ?? 2, edge.edgeWidth));
-        }
         const saved = edge instanceof LineEdge ? edge.fishboneDirection : undefined;
         const port = Edge.getNormalVectorByRate(edge.sourceRectangleRate);
         if (port?.x) horizontalRibs.add(from);
@@ -1314,7 +1328,12 @@ export class AutoLayout {
             : undefined);
         if (direction !== undefined && !fishboneDirections.has(to)) fishboneDirections.set(to, direction);
       }
-      if (layout === "bilateralMindMap" && edge instanceof LineEdge && edge.mindMapSide !== undefined) {
+      if (
+        layout === "bilateralMindMap" &&
+        edge instanceof LineEdge &&
+        getTreeDiagramDirection(edge.graphLayout) === undefined &&
+        (edge.mindMapSide === Direction.Left || edge.mindMapSide === Direction.Right)
+      ) {
         mindMapSides.set(to, edge.mindMapSide);
       }
       fromNeighbors.set(
@@ -1342,6 +1361,7 @@ export class AutoLayout {
       incoming,
       outgoing,
       rectangles,
+      byId,
       fanParents,
       new Set([...byId].filter(([, entity]) => entity instanceof Section).map(([id]) => id)),
       (focus && getItem(focus))?.uuid ?? selectedRoot?.uuid,
@@ -1353,12 +1373,12 @@ export class AutoLayout {
         parents: diagramParents,
         roots: diagramRoots,
         horizontalRibs,
-        sourceEdgeWidths,
+        sourceArrowClearances,
         preferredRoot: diagram?.root ? getItem(diagram.root)?.uuid : undefined,
         allowSpanningTree: diagram?.register === true,
       },
     );
-    if (layout === "bilateralMindMap" && !placements.size) return false;
+    if (isOrthogonalDiagram(layout) && !placements.size) return false;
     if (layout === "mindMap") this.avoidMindMapObstacles(placements, byId, scope);
     if (diagram?.anchor && placements.size) {
       const anchor = getItem(diagram.anchor)?.uuid;
@@ -1390,12 +1410,9 @@ export class AutoLayout {
         section.adjustLocationAndSize();
       }
     }
-    const arrangedEdges =
-      layout === "bilateralMindMap"
-        ? edges.filter(
-            (edge) => placements.has(getItem(edge.source)!.uuid) && placements.has(getItem(edge.target)!.uuid),
-          )
-        : edges;
+    const arrangedEdges = isOrthogonalDiagram(layout)
+      ? edges.filter((edge) => placements.has(getItem(edge.source)!.uuid) && placements.has(getItem(edge.target)!.uuid))
+      : edges;
     let routesChanged = false;
     if (layout !== "mindMap") {
       for (const edge of arrangedEdges) {
@@ -1649,6 +1666,7 @@ export class AutoLayout {
     incoming: Map<string, Set<string>>,
     outgoing: Map<string, Set<string>>,
     rectangles: Map<string, Rectangle>,
+    entities: ReadonlyMap<string, ConnectableEntity>,
     fanParents: Map<string, MindMapBranch>,
     sections: ReadonlySet<string>,
     selectedRoot: string | undefined,
@@ -1679,7 +1697,19 @@ export class AutoLayout {
       if (layout !== "mindMap") {
         if (!degreeSum) continue;
         const bounds = new Map(nodes.map(({ id, rectangle }) => [id, rectangle]));
-        group = layoutManagedDiagram(layout, bounds, incoming, outgoing, diagram);
+        let fontScaleSum = 0;
+        let textNodeCount = 0;
+        for (const { id } of nodes) {
+          const entity = entities.get(id);
+          if (entity instanceof TextNode) {
+            fontScaleSum += Math.min(1, 2 ** (entity.fontScaleLevel / 2));
+            textNodeCount++;
+          }
+        }
+        const fontScale = textNodeCount ? fontScaleSum / textNodeCount : 1;
+        const spacingScale =
+          layout === "fishbone" ? Math.max(0.125, fontScale * (0.5 + 0.5 * fontScale)) : Math.max(0.4, fontScale);
+        group = layoutManagedDiagram(layout, bounds, incoming, outgoing, diagram, spacingScale);
       } else {
         const focus = nodes.find(({ id }) => id === selectedRoot);
         const { root, growthDirection } = focus

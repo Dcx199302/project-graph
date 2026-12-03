@@ -202,16 +202,31 @@ export function layoutVerticalMindMap(
 }
 
 export type FishboneRoute = "spine" | "rib" | "twig";
-export type MindMapSide = Direction.Left | Direction.Right;
+export type TreeDiagramDirection = Direction.Left | Direction.Right | Direction.Down;
+export const fishboneRibBendRatio = 3 / 8;
+
+export function getTreeDiagramDirection(layout?: string): TreeDiagramDirection | undefined {
+  if (layout === "organizationChart") return Direction.Down;
+  if (layout === "logicChartRight") return Direction.Right;
+  if (layout === "logicChartLeft") return Direction.Left;
+}
+
+export function isOrthogonalDiagram(layout?: string): layout is Exclude<DiagramLayout, "fishbone"> {
+  return layout === "bilateralMindMap" || getTreeDiagramDirection(layout) !== undefined;
+}
+
+export function usesDiagramUnderlines(layout?: string): boolean {
+  return layout === "bilateralMindMap" || layout === "logicChartRight" || layout === "logicChartLeft";
+}
 
 export type DiagramPlan = {
   routes: Map<string, FishboneRoute>;
   directions: Map<string, Direction>;
-  mindMapSides: Map<string, MindMapSide>;
+  mindMapSides: Map<string, TreeDiagramDirection>;
   parents: Map<string, string>;
   roots: Set<string>;
   horizontalRibs: ReadonlySet<string>;
-  sourceEdgeWidths: ReadonlyMap<string, number>;
+  sourceArrowClearances: ReadonlyMap<string, number>;
   preferredRoot?: string;
   allowSpanningTree: boolean;
 };
@@ -222,6 +237,7 @@ export function layoutManagedDiagram(
   incoming: Links,
   outgoing: Links,
   plan: DiagramPlan,
+  spacingScale: number,
 ): Map<string, Rectangle> | undefined {
   const ids = [...bounds.keys()];
   const roots = ids.filter((id) => !incoming.get(id)!.size);
@@ -253,34 +269,47 @@ export function layoutManagedDiagram(
       }
     }
   }
-  if (layout === "bilateralMindMap") {
+  if (layout !== "fishbone") {
     if (root === undefined || !plan.roots.has(root)) return;
-    return layoutBilateralMindMap(root, bounds, treeOutgoing, plan.mindMapSides);
+    return layoutOrthogonalTree(root, bounds, treeOutgoing, plan, spacingScale, getTreeDiagramDirection(layout));
   }
   return (
-    layoutFishboneTree(
-      bounds,
-      treeIncoming,
-      treeOutgoing,
-      plan.routes,
-      plan.directions,
-      plan.sourceEdgeWidths,
-      plan.horizontalRibs,
-    ) ?? layoutFishbone(bounds, incoming, outgoing)
+    layoutFishboneTree(bounds, treeIncoming, treeOutgoing, plan, spacingScale, plan.horizontalRibs) ??
+    layoutFishbone(bounds, incoming, outgoing, spacingScale)
   );
 }
 
-function layoutBilateralMindMap(
+function layoutOrthogonalTree(
   root: string,
   rectangles: Rectangles,
   children: Links,
-  sides: Map<string, MindMapSide>,
+  { mindMapSides: sides, sourceArrowClearances }: DiagramPlan,
+  spacingScale: number,
+  direction?: TreeDiagramDirection,
 ): Map<string, Rectangle> {
-  const rowGap = 28;
+  const vertical = direction === Direction.Down;
+  if (vertical) {
+    rectangles = new Map([...rectangles].map(([id, rect]) => [id, fishboneAxisRectangle(rect, direction)]));
+  }
+  const rowGap = 28 * spacingScale;
   const levelGap = 72;
+  const gapAfter = (id: string) =>
+    Math.max(levelGap * spacingScale, Math.min(levelGap, 2 * (sourceArrowClearances.get(id) ?? 0)));
+  const rootRect = rectangles.get(root)!;
+  const depths = new Map([[root, 0]]);
+  const spans: number[] = [];
   const heights = new Map<string, number>();
   const ordered = [root];
-  for (const node of ordered) for (const child of children.get(node)!) ordered.push(child);
+  for (const node of ordered) {
+    const depth = depths.get(node)!;
+    if (vertical) spans[depth] = Math.max(spans[depth] ?? 0, rectangles.get(node)!.width + gapAfter(node));
+    for (const child of children.get(node)!) {
+      ordered.push(child);
+      depths.set(child, depth + 1);
+    }
+  }
+  const levels = [rootRect.left];
+  for (const span of spans) levels.push(levels.at(-1)! + span);
   const stackHeight = (nodes: Iterable<string>) => {
     let height = -rowGap;
     for (const id of nodes) height += heights.get(id)! + rowGap;
@@ -295,7 +324,7 @@ function layoutBilateralMindMap(
   let leftHeight = 0;
   let rightHeight = 0;
   for (const id of children.get(root)!) {
-    const side = sides.get(id) ?? (leftHeight < rightHeight ? Direction.Left : Direction.Right);
+    const side = direction ?? sides.get(id) ?? (leftHeight < rightHeight ? Direction.Left : Direction.Right);
     if (side === Direction.Left) {
       left.push(id);
       leftHeight += heights.get(id)! + rowGap;
@@ -305,28 +334,35 @@ function layoutBilateralMindMap(
     }
   }
 
-  const rootRect = rectangles.get(root)!;
   const placements = new Map([[root, rootRect]]);
-  const pending: { id: string; x: number; top: number; side: MindMapSide }[] = [];
-  const enqueue = (ids: ReadonlySet<string> | string[], parent: Rectangle, side: MindMapSide) => {
-    const x = side === Direction.Left ? parent.left - levelGap : parent.right + levelGap;
+  const pending: { id: string; x: number; top: number; side: TreeDiagramDirection }[] = [];
+  const enqueue = (ids: ReadonlySet<string> | string[], parentId: string, side: TreeDiagramDirection) => {
+    const parent = placements.get(parentId)!;
+    const gap = gapAfter(parentId);
+    const x = vertical
+      ? levels[depths.get(parentId)! + 1]
+      : side === Direction.Left
+        ? parent.left - gap
+        : parent.right + gap;
     let top = parent.center.y - stackHeight(ids) / 2;
     for (const id of ids) {
       pending.push({ id, x, top, side });
       top += heights.get(id)! + rowGap;
     }
   };
-  enqueue(left, rootRect, Direction.Left);
-  enqueue(right, rootRect, Direction.Right);
+  enqueue(left, root, Direction.Left);
+  enqueue(right, root, vertical ? Direction.Down : Direction.Right);
   for (const { id, x, top, side } of pending) {
     const { width, height, size } = rectangles.get(id)!;
     const location = new Vector(side === Direction.Left ? x - width : x, top + (heights.get(id)! - height) / 2);
     const rect = new Rectangle(location, size);
     sides.set(id, side);
     placements.set(id, rect);
-    enqueue(children.get(id)!, rect, side);
+    enqueue(children.get(id)!, id, side);
   }
-  return placements;
+  return vertical
+    ? new Map([...placements].map(([id, rect]) => [id, fishboneAxisRectangle(rect, direction)]))
+    : placements;
 }
 
 export function fishboneAxisPoint(point: Vector, direction: Direction): Vector {
@@ -350,9 +386,8 @@ function layoutFishboneTree(
   rectangles: Rectangles,
   incoming: Links,
   outgoing: Links,
-  routes: Map<string, FishboneRoute>,
-  directions: Map<string, Direction>,
-  sourceEdgeWidths: ReadonlyMap<string, number>,
+  plan: DiagramPlan,
+  spacingScale: number,
   horizontalRibs?: ReadonlySet<string>,
 ): Map<string, Rectangle> | undefined {
   const roots = [...rectangles.keys()].filter((id) => incoming.get(id)!.size === 0);
@@ -364,11 +399,13 @@ function layoutFishboneTree(
   }
   if (ordered.length !== rectangles.size) return;
 
-  const rowGap = 24;
+  const { routes, directions, sourceArrowClearances } = plan;
+  const rowGap = 24 * spacingScale;
   const columnGap = 64;
-  const spineGap = 48;
-  // 箭头随起点字号变大，给最长的三角箭头和它后面的线段留出空间。
-  const branchGap = Math.max(spineGap, 16 * ((sourceEdgeWidths.get(root) ?? 2) + 1));
+  const columnSpacing = columnGap * spacingScale;
+  const spineGap = 48 * spacingScale;
+  // 起点字号较大时，仍给箭头后面的线段留出空间。
+  const branchGap = Math.max(spineGap, (sourceArrowClearances.get(root) ?? 32) + 16 * spacingScale);
   const placements = new Map([[root, rectangles.get(root)!]]);
   for (const direction of [Direction.Right, Direction.Left, Direction.Down, Direction.Up]) {
     const ribs = [...outgoing.get(root)!].filter((id) => (directions.get(id) ?? Direction.Right) === direction);
@@ -386,7 +423,7 @@ function layoutFishboneTree(
       (right, rect) => Math.max(right, fishboneAxisRectangle(rect, direction).right),
       head.right,
     );
-    const nextLeft = [start + columnGap, start + columnGap];
+    const nextLeft = [start + columnSpacing, start + columnSpacing];
     let lastTap = start;
     for (const [index, rib] of ribs.entries()) {
       const side = index % 2;
@@ -397,16 +434,7 @@ function layoutFishboneTree(
       routes.set(rib, "spine");
       directions.set(rib, direction);
       if (isVertical && horizontalRibs?.has(rib) && outgoing.get(rib)!.size) {
-        const parallel = layoutParallelFishbone(
-          rib,
-          sign,
-          direction,
-          rectangles,
-          outgoing,
-          routes,
-          directions,
-          sourceEdgeWidths,
-        );
+        const parallel = layoutParallelFishbone(rib, sign, direction, rectangles, outgoing, plan, spacingScale);
         const bounds = Rectangle.getBoundingRectangle([...parallel.values()]);
         const occupied = fishboneAxisRectangle(bounds, direction);
         // 先预留横向子鱼骨的垂直跨度，再摆放同侧的下一根分支。
@@ -417,7 +445,7 @@ function layoutFishboneTree(
           placements.set(id, new Rectangle(rect.location.add(shift), rect.size));
         }
         lastTap = left + ribRect.width / 2;
-        nextLeft[side] = occupied.right + left - ribRect.left + columnGap;
+        nextLeft[side] = occupied.right + left - ribRect.left + columnSpacing;
         continue;
       }
 
@@ -434,14 +462,18 @@ function layoutFishboneTree(
         directions.set(item.id, direction);
         right = Math.max(right, placed.right);
 
+        const arrowClearance = sourceArrowClearances.get(item.id) ?? 0;
+        // 鱼肋的末段还包含起点节点的半宽，细枝只用到列间距的一半。
+        const arrowGap = isRib ? (arrowClearance - rect.width / 2) / (1 - fishboneRibBendRatio) : 2 * arrowClearance;
+        const childGap = Math.max(columnSpacing, Math.min(columnGap, arrowGap));
         let distance = item.distance + (isRib ? height + rowGap : 0);
         for (const child of outgoing.get(item.id)!) {
           routes.set(child, isRib ? "rib" : "twig");
-          pending.push({ id: child, left: placed.right + columnGap, distance });
+          pending.push({ id: child, left: placed.right + childGap, distance });
           distance += heightsInAxis.get(child)! + rowGap;
         }
       }
-      nextLeft[side] = right + columnGap;
+      nextLeft[side] = right + columnSpacing;
     }
   }
   return placements;
@@ -453,9 +485,8 @@ function layoutParallelFishbone(
   axis: Direction,
   rectangles: Rectangles,
   outgoing: Links,
-  routes: Map<string, FishboneRoute>,
-  directions: Map<string, Direction>,
-  sourceEdgeWidths: ReadonlyMap<string, number>,
+  plan: DiagramPlan,
+  spacingScale: number,
 ) {
   const bounds = new Map<string, Rectangle>();
   const incoming = new Map([[root, new Set<string>()]]);
@@ -464,8 +495,8 @@ function layoutParallelFishbone(
     for (const child of outgoing.get(id)!) incoming.set(child, new Set([id]));
   }
   const left = axis === Direction.Down ? side < 0 : side > 0;
-  for (const child of outgoing.get(root)!) directions.set(child, left ? Direction.Left : Direction.Right);
-  return layoutFishboneTree(bounds, incoming, outgoing, routes, directions, sourceEdgeWidths)!;
+  for (const child of outgoing.get(root)!) plan.directions.set(child, left ? Direction.Left : Direction.Right);
+  return layoutFishboneTree(bounds, incoming, outgoing, plan, spacingScale)!;
 }
 
 function getDirectedOrder(rectangles: Rectangles, incoming: Links): string[] {
@@ -519,6 +550,7 @@ function layoutRibs(
   rectangles: Rectangles,
   children: ReadonlyMap<string, string[]>,
   outgoing: Links,
+  spacingScale: number,
 ) {
   const offset = (id: string) => rectangles.get(id)!.center.subtract(anchor.center);
   roots.sort((a, b) => {
@@ -541,7 +573,7 @@ function layoutRibs(
   }
 
   const offsets = new Map<number, number>();
-  const columnGap = 120;
+  const columnGap = 120 * spacingScale;
   let x = 0;
   for (const [column, width] of [...widths].sort(([a], [b]) => a - b)) {
     offsets.set(column, forward ? x : x + width);
@@ -555,12 +587,17 @@ function layoutRibs(
     const left = offsets.get(column)! - (forward ? 0 : rect.width);
     const top = above ? -distance - rect.height : distance;
     placements.set(id, new Rectangle(new Vector(left, top), rect.size));
-    distance += rect.height + 40;
+    distance += rect.height + 40 * spacingScale;
   }
   return { placements, width: Math.max(0, x - columnGap) };
 }
 
-function layoutFishbone(rectangles: Rectangles, incoming: Links, outgoing: Links): Map<string, Rectangle> {
+function layoutFishbone(
+  rectangles: Rectangles,
+  incoming: Links,
+  outgoing: Links,
+  spacingScale: number,
+): Map<string, Rectangle> {
   const spine = getFishboneSpine(rectangles, incoming, outgoing);
   const children = new Map([...rectangles.keys()].map((id) => [id, [] as string[]]));
   const pending = [...spine];
@@ -585,7 +622,7 @@ function layoutFishbone(rectangles: Rectangles, incoming: Links, outgoing: Links
   const halfHeight = spine.reduce((height, id) => Math.max(height, rectangles.get(id)!.height / 2), 0);
   const placements = new Map<string, Rectangle>();
   let x = 0;
-  const gap = 120;
+  const gap = 120 * spacingScale;
   let above = false;
   for (const id of spine) {
     const rect = rectangles.get(id)!;
@@ -593,7 +630,17 @@ function layoutFishbone(rectangles: Rectangles, incoming: Links, outgoing: Links
     const placeRibs = (forward: boolean) => {
       const roots = branches.filter((child) => outgoing.get(id)!.has(child) === forward);
       if (!roots.length) return;
-      const ribs = layoutRibs(roots, rect, halfHeight + 72, forward, above, rectangles, children, outgoing);
+      const ribs = layoutRibs(
+        roots,
+        rect,
+        halfHeight + 72 * spacingScale,
+        forward,
+        above,
+        rectangles,
+        children,
+        outgoing,
+        spacingScale,
+      );
       const horizontalGap = roots.reduce(
         (run, child) => Math.max(run, Math.abs(ribs.placements.get(child)!.center.y)),
         gap,

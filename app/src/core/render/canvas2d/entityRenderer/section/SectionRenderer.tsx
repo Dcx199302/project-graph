@@ -124,9 +124,23 @@ export class SectionRenderer {
     return bounds;
   }
 
+  private getBorderWidth(section: Section): number {
+    const scale = this.project.camera.currentScale;
+    // 放大时逐渐接近 3 个屏幕像素，避免边框盖过组内内容。
+    const width = scale <= 1 ? 2 * scale : 3 - 1 / scale;
+    return Math.max(section.parentSection ? 0 : 1, width);
+  }
+
+  private get borderColor(): Color {
+    const color = this.project.stageStyleManager.currentStyle.StageObjectBorder;
+    return color.toNewAlpha(color.a * 0.6);
+  }
+
   /** 画折叠状态 */
   private renderCollapsed(section: Section) {
     // 折叠状态
+    const borderWidth = this.getBorderWidth(section);
+    const borderColor = this.borderColor;
     const renderRectangle = new Rectangle(
       this.project.renderer.transformWorld2View(section.rectangle.location),
       section.rectangle.size.multiply(this.project.camera.currentScale),
@@ -134,8 +148,8 @@ export class SectionRenderer {
     this.project.shapeRenderer.renderRect(
       renderRectangle,
       section.color,
-      mixColors(this.project.stageStyleManager.currentStyle.StageObjectBorder, Color.Black, 0.5),
-      Math.max(section.parentSection ? 0 : 1, 2 * this.project.camera.currentScale),
+      mixColors(borderColor, Color.Black, 0.5).toNewAlpha(borderColor.a),
+      borderWidth,
       Renderer.NODE_ROUNDED_RADIUS,
     );
     // 外框
@@ -145,8 +159,8 @@ export class SectionRenderer {
         section.rectangle.size.add(Vector.same(4 * 2)).multiply(this.project.camera.currentScale),
       ),
       section.color,
-      this.project.stageStyleManager.currentStyle.StageObjectBorder,
-      Math.max(section.parentSection ? 0 : 1, 2 * this.project.camera.currentScale),
+      borderColor,
+      borderWidth,
       Renderer.NODE_ROUNDED_RADIUS + 4 * this.project.camera.currentScale,
     );
     // 选中时渲染展开尺寸的虚线框
@@ -169,7 +183,7 @@ export class SectionRenderer {
   // 非折叠状态
   private renderNoCollapse(section: Section) {
     const isBigTitleActive = this.project.sectionMethods.isSectionBigTitleActive(section);
-    const borderWidth = Math.max(section.parentSection ? 0 : 1, 2 * this.project.camera.currentScale);
+    const borderWidth = this.getBorderWidth(section);
     const borderStyle = section.borderStyle;
 
     if (borderStyle === "none") {
@@ -183,7 +197,7 @@ export class SectionRenderer {
           section.rectangle.size.multiply(this.project.camera.currentScale),
         ),
         Color.Transparent,
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
+        this.borderColor,
         borderWidth,
         Renderer.NODE_ROUNDED_RADIUS,
         dashLength,
@@ -196,7 +210,7 @@ export class SectionRenderer {
           section.rectangle.size.multiply(this.project.camera.currentScale),
         ),
         Color.Transparent,
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
+        this.borderColor,
         borderWidth,
         Renderer.NODE_ROUNDED_RADIUS,
       );

@@ -90,27 +90,42 @@ describe("section overview title detail", () => {
     expect(renderer.renderTitle(section, viewport)).toBeUndefined();
   });
 
-  it.each([0.1, 0.25, 1, 2])("keeps overview borders visible at scale %s", (scale) => {
+  it.each([
+    [0.1, 0.2],
+    [0.25, 0.5],
+    [1, 2],
+    [2, 2.5],
+    [8, 2.875],
+  ])("draws subtle section borders at scale %s", (scale, width) => {
     const draw = vi.fn();
+    const borderColor = Color.Black.toNewAlpha(0.8);
     const renderer = new SectionRenderer({
       camera: { currentScale: scale },
       renderer: { transformWorld2View: (point: Vector) => point },
       sectionMethods: { isSectionBigTitleActive: () => true },
-      stageStyleManager: { currentStyle: { StageObjectBorder: Color.Black } },
+      stageStyleManager: { currentStyle: { StageObjectBorder: borderColor } },
       shapeRenderer: { renderRect: draw, renderDashedRect: draw },
+      references: { sections: {} },
     } as unknown as Project);
-    for (const borderStyle of ["solid", "dashed"]) {
-      renderer["renderNoCollapse"]({
-        borderStyle,
+    for (const parentSection of [undefined, {} as Section]) {
+      const section = {
+        text: "Group",
+        color: Color.Transparent,
+        parentSection,
         rectangle: new Rectangle(Vector.getZero(), new Vector(800, 400)),
-      } as Section);
-      expect(draw.mock.lastCall?.[3]).toBe(Math.max(1, 2 * scale));
-      renderer["renderNoCollapse"]({
-        borderStyle,
-        parentSection: {} as Section,
-        rectangle: new Rectangle(Vector.getZero(), new Vector(800, 400)),
-      } as Section);
-      expect(draw.mock.lastCall?.[3]).toBe(2 * scale);
+      } as Section;
+      const expectedWidth = parentSection ? width : Math.max(1, width);
+      for (const borderStyle of ["solid", "dashed"] as const) {
+        section.borderStyle = borderStyle;
+        renderer.render(section);
+        expect(draw.mock.lastCall?.[2]).toEqual(borderColor.toNewAlpha(0.48));
+        expect(draw.mock.lastCall?.[3]).toBe(expectedWidth);
+      }
+      section.isCollapsed = true;
+      draw.mockClear();
+      renderer.render(section);
+      expect(draw.mock.calls.map((call) => call[2].a)).toEqual([0.48, 0.48]);
+      expect(draw.mock.calls.map((call) => call[3])).toEqual([expectedWidth, expectedWidth]);
     }
   });
 

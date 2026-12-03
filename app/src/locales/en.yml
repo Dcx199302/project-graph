@@ -116,7 +116,7 @@ canvasToolbar:
     changed: The selection or graph changed during layout. Apply the layout again.
     noWeightedTree: Select a starting node with outgoing connections or several nodes connected by directed edges
     noFishbone: Select any node in a directed tree or select multiple connected nodes
-    noBilateralMindMap: Select any node in a directed tree or select the whole tree
+    noDirectedTree: Select any node in a directed tree or select the whole tree
   actions:
     createTextNodeFromCameraLocation: Add at center
     createTextNodeFromMouseLocation: Add at cursor
@@ -143,6 +143,9 @@ canvasToolbar:
     weightedTreeLayout: Weighted Layout
     fishboneLayout: Fishbone Diagram
     bilateralMindMapLayout: Two-Sided Mind Map
+    organizationChartLayout: Organization Chart
+    logicChartRightLayout: Rightward Logic Chart
+    logicChartLeftLayout: Leftward Logic Chart
     toggleDiagramLayout: Click the active layout again to return to free layout
     textNodeToSection: Convert to section
     unpackEntityFromSection: Unpack
@@ -600,11 +603,8 @@ settings:
   scaleExponent:
     title: Zoom Speed
     description: |
-      The current zoom level will continuously approach the target zoom level at a certain rate.
-      When it gets close enough (less than 0.0001), it will automatically stop zooming.
-      A value of 1 means the zoom will be immediate with no transition effect.
-      A value of 0 means the zoom will never complete and can simulate a locked effect.
-      Note: If you experience lag while zooming, set this to 1.
+      Controls how quickly the view approaches the target zoom. The zoom settles automatically near the target to reduce line shimmer.
+      Set to 1 to apply the target immediately, or 0 to lock this type of zoom.
   cameraZoomInLimitBehavior:
     title: Behavior at Max Zoom-In
     description: |
@@ -1937,6 +1937,36 @@ keyBinds:
   createTwinTextNode:
     title: Create Twin Text Node
     description: Create twin nodes for all selected text nodes. New nodes will sync content with original nodes. The default shortcut is Shift+Y.
+  splitTextNodes:
+    title: Split Text Nodes
+    description: Split selected text nodes at punctuation, spaces, or line breaks.
+  mergeTextNodes:
+    title: Merge Text Nodes
+    description: Combine the selected text nodes into one, in top-to-bottom order.
+  generateNodeGraphByText:
+    title: Generate Graph from Text
+    description: Automatically generate a graph structure from plain text relationship descriptions
+  generateNodeMermaidByText:
+    title: Generate from Mermaid
+    description: Generate nested structure from Mermaid format text
+  generateNodeTreeByMarkdown:
+    title: Generate Tree from Markdown
+    description: Generate tree structure from Markdown heading hierarchy
+  openAttachmentsWindow:
+    title: Open Attachments Manager
+    description: View, add, and manage attachments in the project
+  openBackgroundManagerWindow:
+    title: Open Background Manager
+    description: View background images or restore them as regular image nodes
+  openLogicNodePanel:
+    title: Open Logic Node Panel
+    description: Browse logic nodes for automatic calculations and add them to the canvas
+  openReferencesWindow:
+    title: Open References Manager
+    description: See which files reference this project or its sections. Save the project first.
+  toggleCommandPalette:
+    title: Command Palette
+    description: Search for features, keyboard shortcuts, and recently opened files
   checkoutProtectPrivacy:
     title: Enter/Exit Privacy Protection Mode
     description: |
@@ -2550,15 +2580,6 @@ controlSettingsGroup:
   generateKeyboardLayout:
     title: Generate Keyboard Layout
     description: Generate a keyboard layout image based on current shortcut keys
-  generateNodeGraphByText:
-    title: Generate Graph from Text
-    description: Automatically generate a graph structure from plain text relationship descriptions
-  generateNodeMermaidByText:
-    title: Generate from Mermaid
-    description: Generate nested structure from Mermaid format text
-  generateNodeTreeByMarkdown:
-    title: Generate Tree from Markdown
-    description: Generate tree structure from Markdown heading hierarchy
   generateNodeTreeByText:
     title: Generate Tree from Text
     description: Generate tree structure from indented plain text
@@ -2604,12 +2625,6 @@ controlSettingsGroup:
   openAppearanceSettings:
     title: Open Appearance Settings
     description: Open the appearance and theme settings page
-  openAttachmentsWindow:
-    title: Open Attachments Manager
-    description: Open the attachments manager window
-  openBackgroundManagerWindow:
-    title: Open Background Manager
-    description: Open the background manager window
   openCacheFolder:
     title: Open Cache Folder
     description: Open the application cache folder in the file manager
@@ -2640,15 +2655,9 @@ controlSettingsGroup:
   openLogicNodeDocs:
     title: Open Logic Node Docs
     description: Open the documentation for logic nodes
-  openLogicNodePanel:
-    title: Open Logic Node Panel
-    description: Open the logic node editing panel
   openOfficialDocs:
     title: Official Docs
     description: Open Project Graph official documentation in the browser
-  openReferencesWindow:
-    title: Open References Manager
-    description: Open the references manager window
   collaborationSub:
     title: Collaboration
     description: Collaboration related features

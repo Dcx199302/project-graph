@@ -8,7 +8,7 @@ vi.mock("@/core/service/Settings", () => ({
   Settings: {
     moveAmplitude: 2,
     moveFriction: 0.1,
-    scaleExponent: 0.2,
+    scaleExponent: 0.11,
     scaleCameraByMouseLocation: true,
     cameraResetViewPaddingRate: 1,
     cameraResetMaxScale: 5,
@@ -262,4 +262,48 @@ describe("camera after direct gestures", () => {
     expect(camera.targetScale).toBe(camera.currentScale);
     expect(camera.location).toEqual(location);
   });
+});
+
+it.each([
+  [1, 1.15],
+  [1, 0.87],
+  [0.01, 0.0115],
+  [8, 9.2],
+])("settles zoom from %s to %s without shifting its pointer anchor or overshooting", (initial, target) => {
+  const size = new Vector(1000, 600);
+  const center = size.divide(2);
+  const renderer = {
+    w: size.x,
+    h: size.y,
+    transformWorld2View: (point: Vector) =>
+      point.subtract(camera.location).multiply(camera.currentScale).add(center).add(camera.shakeLocation),
+    transformView2World: (point: Vector) =>
+      point.subtract(camera.shakeLocation).subtract(center).divide(camera.currentScale).add(camera.location),
+  };
+  const camera = new Camera({ renderer } as unknown as Project);
+  Object.assign(camera, { hasResetOnOpen: true });
+  camera.shakeLocation.x = 12;
+  camera.shakeLocation.y = -9;
+  camera.currentScale = camera.targetScale = initial;
+  camera.tick();
+
+  const pointer = new Vector(50, 150);
+  camera.targetLocationByScale = renderer.transformView2World(pointer);
+  camera.targetScale = target;
+  camera.tick();
+  expect(camera.currentScale).toBeCloseTo(initial + (target - initial) * 0.11, 12);
+
+  for (let frame = 1; frame < 35; frame++) {
+    const previousDistance = Math.abs(target - camera.currentScale);
+    camera.tick();
+    expect(Math.abs(target - camera.currentScale)).toBeLessThanOrEqual(previousDistance);
+    expect((target - camera.currentScale) * Math.sign(target - initial)).toBeGreaterThanOrEqual(0);
+    const anchor = renderer.transformWorld2View(camera.targetLocationByScale);
+    expect(anchor.distance(pointer)).toBeLessThan(1e-8);
+  }
+  expect(camera.currentScale).toBe(target);
+  const settledLocation = camera.location.clone();
+  for (let frame = 0; frame < 60; frame++) camera.tick();
+  expect(camera.location).toEqual(settledLocation);
+  expect(camera.currentScale).toBe(target);
 });

@@ -12,6 +12,9 @@ import { openBrowserOrFileByEntity } from "@/utils/externalOpen";
 import { isIpad, isMac } from "@/utils/platform";
 import { Vector } from "@graphif/data-structures";
 
+type WheelZoomMode = "wheel" | "macPinch";
+const wheelGestureGap = 250;
+
 /**
  *
  * 处理键盘按下事件
@@ -36,6 +39,7 @@ export class ControllerCameraClass extends ControllerClass {
   private previousWheelPinchPoint: Vector | null = null;
   private lastWheelPinchTime = 0;
   private lastZoomFeedbackTime = -Infinity;
+  private pendingWheelZoom?: { mode: WheelZoomMode; timeStamp: number; delta: number };
 
   public toggleMouseDragMode(): boolean {
     if (this.project.controller.isCameraLocked || Settings.viewerMode || Settings.isClassroomMode) return false;
@@ -174,7 +178,8 @@ export class ControllerCameraClass extends ControllerClass {
       return;
     }
     // 禁用触控板在这里的滚动
-    const isUsingTouchPad = !this.isMouseWheel(event);
+    const gesture = this.getWheelGesture(event);
+    const isUsingTouchPad = gesture === "touchpad";
     if (!Settings.enableWindowsTouchPad) {
       if (isUsingTouchPad) {
         // 禁止使用触摸板
@@ -191,13 +196,10 @@ export class ControllerCameraClass extends ControllerClass {
       this.moveCameraByTouchPadTwoFingerMove(event);
       return;
     }
-    if (isMac) {
-      // 检测一下是否是双指缩放
-      if (this.mac.isTouchPadTwoFingerScale(event)) {
-        // 双指缩放
-        this.mac.handleTwoFingerScale(event);
-        return;
-      }
+    if (gesture === "macPinch") {
+      const sensitivity = Settings.macTrackpadScaleSensitivity * 0.14 + 1.01;
+      this.setWheelZoomTarget(event, -event.deltaY * Math.log(sensitivity), "macPinch");
+      return;
     }
 
     this.mousewheelFunction(event);
@@ -206,12 +208,12 @@ export class ControllerCameraClass extends ControllerClass {
   private handleTouchPadPinch(event: WheelEvent) {
     const point = new Vector(event.clientX, event.clientY);
     const previousPoint =
-      event.timeStamp - this.lastWheelPinchTime < 250 ? (this.previousWheelPinchPoint ?? point) : point;
+      event.timeStamp - this.lastWheelPinchTime < wheelGestureGap ? (this.previousWheelPinchPoint ?? point) : point;
+    this.pendingWheelZoom = undefined;
     this.project.camera.applyGesture(previousPoint, point, Math.exp(-event.deltaY * 0.01));
     this.previousWheelPinchPoint = point;
     this.lastWheelPinchTime = event.timeStamp;
-    this.wheelGesture = "touchpad";
-    this.lastWheelEventTime = event.timeStamp;
+    this.wheelGesture = null;
   }
 
   public touchstart = (event: TouchEvent) => {
@@ -223,6 +225,7 @@ export class ControllerCameraClass extends ControllerClass {
     this.previousPinchPoint = null;
     this.previousTouchDistance = 0;
     this.previousWheelPinchPoint = null;
+    this.pendingWheelZoom = undefined;
     this.wheelGesture = null;
     this.isUsingMouseGrabMove = false;
     this.dragButton = null;
@@ -292,12 +295,6 @@ export class ControllerCameraClass extends ControllerClass {
   }
 
   private mousewheelFunction(event: WheelEvent) {
-    // 获取触发滚轮的鼠标位置
-    const mouseLocation = new Vector(event.clientX, event.clientY);
-    // 计算鼠标位置在视野中的位置
-    const worldLocation = this.project.renderer.transformView2World(mouseLocation);
-    this.project.camera.targetLocationByScale = worldLocation;
-
     if (event.shiftKey || this.project.controller.pressingKeySet.has("shift")) {
       const overrideDeltaY = Settings.mouseWheelWithShiftModeReverse ? -event.deltaY : undefined;
       if (Settings.mouseWheelWithShiftMode === "zoom") {
@@ -390,6 +387,7 @@ export class ControllerCameraClass extends ControllerClass {
   };
 
   private moveCameraByTouchPadTwoFingerMove(event: WheelEvent) {
+    this.pendingWheelZoom = undefined;
     this.project.camera.targetScale = this.project.camera.currentScale;
     if (isMac) {
       this.mac.moveCameraByTouchPadTwoFingerMove(event);
@@ -408,23 +406,55 @@ export class ControllerCameraClass extends ControllerClass {
       // mac电脑滚动一格滚轮会触发很多次事件。这个列表里是每个事件的deltaY
       // [7, 7, 7, 7, 6, 7, 7, 6, 5, 5, 4, 4, 3, 3, 3, 2, 2, 1, 1, 1, 1, 1]
       if (Settings.macMouseWheelIsSmoothed) {
-        this.applyWheelZoom(-deltaY, event.timeStamp, event.deltaMode);
+        this.applyWheelZoom(event, -deltaY);
         return;
       }
     }
-    this.applyWheelZoom(deltaY, event.timeStamp, event.deltaMode);
+    this.applyWheelZoom(event, deltaY);
   }
 
-  private applyWheelZoom(deltaY: number, timeStamp: number, deltaMode: number) {
-    if (deltaY === 0) return;
-    const wheelSteps = Math.min(2, Math.abs(deltaY) / (deltaMode === WheelEvent.DOM_DELTA_LINE ? 3 : 100));
+  private applyWheelZoom(event: WheelEvent, deltaY: number) {
+    const wheelSteps = Math.min(2, Math.abs(deltaY) / (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 3 : 100));
+    this.setWheelZoomTarget(event, -Math.sign(deltaY) * 0.14 * wheelSteps, "wheel");
+  }
+
+  private setWheelZoomTarget(event: WheelEvent, delta: number, mode: WheelZoomMode) {
     const camera = this.project.camera;
+    const renderer = this.project.renderer;
+    const smoothPixelWheel = isMac && event.deltaMode === WheelEvent.DOM_DELTA_PIXEL && Settings.scaleExponent > 0;
     const scale = camera.targetScale;
-    const nextScale = scale * Math.exp(-Math.sign(deltaY) * 0.14 * wheelSteps);
-    const targetScale = Camera.limitZoom(nextScale, scale);
+    const point = new Vector(event.clientX, event.clientY);
+    const anchor = Settings.scaleCameraByMouseLocation ? point : new Vector(renderer.w / 2, renderer.h / 2);
+    const targetScale = this.getWheelZoomScale(event, anchor, scale, delta, mode);
     if (targetScale === scale) return;
-    camera.targetScale = targetScale;
-    this.addZoomFeedback(deltaY > 0 ? "shrink" : "expand", timeStamp);
+    if (smoothPixelWheel) {
+      camera.smoothWheelZoom(targetScale, anchor);
+    } else {
+      camera.targetLocationByScale = renderer.transformView2World(point);
+      camera.targetScale = targetScale;
+    }
+    if (mode === "wheel") this.addZoomFeedback(targetScale < scale ? "shrink" : "expand", event.timeStamp);
+  }
+
+  private getWheelZoomScale(event: WheelEvent, anchor: Vector, scale: number, delta: number, mode: WheelZoomMode) {
+    if (!Number.isFinite(delta) || delta === 0) return scale;
+    if (scale === Camera.MIN_ZOOM && delta < 0) {
+      this.pendingWheelZoom = undefined;
+      return scale;
+    }
+    const pending = this.pendingWheelZoom;
+    if (pending?.mode === mode && event.timeStamp - pending.timeStamp < wheelGestureGap) delta += pending.delta;
+
+    const target = Camera.limitZoom(scale * Math.exp(delta), scale);
+    const { w, h } = this.project.renderer;
+    const farthestEdge = Math.max(anchor.x, w - anchor.x, anchor.y, h - anchor.y);
+    // 同一手势内累积亚像素输入，避免滚轮尾部的小增量反复启动缩放。
+    if (Math.abs(target / scale - 1) * farthestEdge < 1 && target !== Camera.MIN_ZOOM) {
+      this.pendingWheelZoom = { mode, timeStamp: event.timeStamp, delta };
+      return scale;
+    }
+    this.pendingWheelZoom = undefined;
+    return target;
   }
 
   private addZoomFeedback(type: "shrink" | "expand", timeStamp: number) {
@@ -498,7 +528,7 @@ export class ControllerCameraClass extends ControllerClass {
   }
 
   private zoomCameraByMouseSideWheel(event: WheelEvent) {
-    this.applyWheelZoom(event.deltaX, event.timeStamp, event.deltaMode);
+    this.applyWheelZoom(event, event.deltaX);
   }
 
   private moveYCameraByMouseSideWheel(event: WheelEvent) {
@@ -539,33 +569,26 @@ export class ControllerCameraClass extends ControllerClass {
     }
   }
 
-  private wheelGesture: "mouse" | "touchpad" | null = null;
+  private wheelGesture: "mouse" | "touchpad" | "macPinch" | null = null;
   private lastWheelEventTime = 0;
 
-  private isMouseWheel(event: WheelEvent): boolean {
-    if (isIpad || isMac) {
-      return this.mac.isMouseWheel(event);
-    }
-
+  private getWheelGesture(event: WheelEvent) {
     const now = event.timeStamp;
     if (event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) {
       this.wheelGesture = "mouse";
-      this.lastWheelEventTime = now;
-      return true;
-    }
-    // 斜向的像素滚动可以确认触控板，覆盖首帧大位移造成的滚轮误判。
-    if (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL && event.deltaX !== 0 && event.deltaY !== 0) {
+    } else if (event.deltaX !== 0 && event.deltaY !== 0) {
       this.wheelGesture = "touchpad";
-    }
-    if (this.wheelGesture === null || now - this.lastWheelEventTime > 250) {
-      // WheelEvent 不提供设备类型；按一次手势的首个事件判定并锁定，
-      // 避免高精度滚轮的末尾小 delta 把缩放突然切成画布拖动。
-      const discrete = event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL;
-      const diagonal = event.deltaX !== 0 && event.deltaY !== 0;
-      const wheelStep = Math.max(Math.abs(event.deltaX), Math.abs(event.deltaY)) >= 60;
-      this.wheelGesture = discrete || (wheelStep && !diagonal) ? "mouse" : "touchpad";
+    } else if (this.wheelGesture === null || now - this.lastWheelEventTime >= wheelGestureGap) {
+      // 同一手势的后续增量可能很小，或在整数和小数之间变化。
+      const matchesMouse =
+        isMac || isIpad ? this.mac.isMouseWheel(event) : Math.max(Math.abs(event.deltaX), Math.abs(event.deltaY)) >= 60;
+      if (!matchesMouse) {
+        this.wheelGesture = "touchpad";
+      } else {
+        this.wheelGesture = isMac && event.deltaY !== 0 && Math.abs(event.deltaY) < 4 ? "macPinch" : "mouse";
+      }
     }
     this.lastWheelEventTime = now;
-    return this.wheelGesture === "mouse";
+    return this.wheelGesture;
   }
 }

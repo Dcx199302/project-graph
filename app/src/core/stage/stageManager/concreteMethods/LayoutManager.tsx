@@ -1,4 +1,5 @@
 import { Project, service } from "@/core/Project";
+import { isOrthogonalDiagram } from "@/core/service/controlService/autoLayoutEngine/directedLayouts";
 import { computeWeightedTreeLayout } from "@/core/service/controlService/autoLayoutEngine/weightedTreeLayout";
 import { getLayoutItem, getLayoutScope } from "@/core/stage/stageManager/basicMethods/sectionLayout";
 import { ConnectableEntity, type DiagramLayout } from "@/core/stage/stageObject/abstract/ConnectableEntity";
@@ -103,8 +104,12 @@ export class LayoutManager {
   }
 
   layoutSelectedFishbone(): boolean {
+    return this.layoutSelectedDiagram("fishbone");
+  }
+
+  layoutSelectedDiagram(layout: DiagramLayout): boolean {
     const diagram = this.getSelectedManagedDiagram();
-    return diagram ? this.project.autoLayout.applyFishbone(diagram.entities, diagram.root) : false;
+    return diagram ? this.project.autoLayout.applyManagedDiagram(diagram.entities, layout, diagram.root) : false;
   }
 
   private getSelectedDiagramNodes(layout: DiagramLayout): ConnectableEntity[] {
@@ -114,22 +119,20 @@ export class LayoutManager {
   }
 
   isSelectedFishbone(): boolean {
-    const nodes = this.getSelectedDiagramNodes("fishbone");
-    return nodes.length > 0 && nodes.every((node) => this.project.autoLayout.isInFishboneDiagram(node));
+    return this.isSelectedDiagram("fishbone");
   }
 
   layoutSelectedBilateralMindMap(): boolean {
-    const diagram = this.getSelectedManagedDiagram();
-    return diagram
-      ? this.project.autoLayout.applyManagedDiagram(diagram.entities, "bilateralMindMap", diagram.root)
-      : false;
+    return this.layoutSelectedDiagram("bilateralMindMap");
   }
 
   isSelectedBilateralMindMap(): boolean {
-    const nodes = this.getSelectedDiagramNodes("bilateralMindMap");
-    return (
-      nodes.length > 0 && nodes.every((node) => this.project.autoLayout.isInManagedDiagram(node, "bilateralMindMap"))
-    );
+    return this.isSelectedDiagram("bilateralMindMap");
+  }
+
+  isSelectedDiagram(layout: DiagramLayout): boolean {
+    const nodes = this.getSelectedDiagramNodes(layout);
+    return nodes.length > 0 && nodes.every((node) => this.project.autoLayout.isInManagedDiagram(node, layout));
   }
 
   cancelSelectedDiagram(layout: DiagramLayout): boolean {
@@ -249,7 +252,7 @@ export class LayoutManager {
           edge.fishboneRoute = undefined;
           changed = true;
         }
-        if (edge.graphLayout === "bilateralMindMap") {
+        if (isOrthogonalDiagram(edge.graphLayout)) {
           edge.graphLayout = undefined;
           edge.mindMapSide = undefined;
           changed = true;
@@ -351,7 +354,7 @@ export class LayoutManager {
     const leftCenter = new Vector(0.01, 0.5);
     let changed = false;
     for (const edge of this.project.stageManager.getLineEdges()) {
-      if (nodes.has(edge.source) && nodes.has(edge.target) && edge.graphLayout === "bilateralMindMap") {
+      if (nodes.has(edge.source) && nodes.has(edge.target) && isOrthogonalDiagram(edge.graphLayout)) {
         edge.graphLayout = undefined;
         edge.mindMapSide = undefined;
         changed = true;

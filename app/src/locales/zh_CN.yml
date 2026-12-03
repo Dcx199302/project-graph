@@ -110,7 +110,7 @@ canvasToolbar:
     changed: 布局期间选区或图形已变化，请重新应用布局
     noWeightedTree: 请选择一个有下游节点的起点，或多个有向连线相连的节点
     noFishbone: 请选择有向树上的任意节点，或选中多个相连的节点
-    noBilateralMindMap: 请选择有向树上的任意节点，或框选整棵树
+    noDirectedTree: 请选择有向树上的任意节点，或框选整棵树
   actions:
     createTextNodeFromCameraLocation: 居中新建
     createTextNodeFromMouseLocation: 指针新建
@@ -135,12 +135,17 @@ canvasToolbar:
     weightedTreeLayout: 权重布局
     fishboneLayout: 鱼骨图
     bilateralMindMapLayout: 双向思维导图
+    organizationChartLayout: 组织架构图
+    logicChartRightLayout: 逻辑图（向右）
+    logicChartLeftLayout: 逻辑图（向左）
     toggleDiagramLayout: 再点一次已启用的布局可恢复自由布局
     textNodeToSection: 转分组框
     unpackEntityFromSection: 解包
     folderSection: 折叠/展开
     toggleSectionLock: 锁定/解锁
     createTwinTextNode: 孪生节点
+    splitTextNodes: 拆分文本节点
+    mergeTextNodes: 合并文本节点
     createUndirectedEdgeFromEntities: 无向连线
     createMTUEdgeConvex: 凸包
     connectAllSelectedEntities: 两两连线
@@ -835,11 +840,8 @@ settings:
   scaleExponent:
     title: 视角缩放速度
     description: |
-      《当前缩放倍数》会不断的以一定倍率无限逼近《目标缩放倍数》
-      当逼近的足够近时（小于0.0001），会自动停止缩放
-      值为1代表缩放会立刻完成，没有中间的过渡效果
-      值为0代表缩放永远都不会完成，可模拟锁死效果
-      注意：若您在缩放画面时感到卡顿，请调成1
+      调整视角接近目标倍率的速度。接近目标时会自动完成缩放，减少线条闪动。
+      设为 1 时立即应用目标倍率，设为 0 时锁定这类缩放。
   cameraZoomInLimitBehavior:
     title: 放大到极限时的行为
     description: |
@@ -2750,10 +2752,10 @@ keyBinds:
     description: 打开外观与主题设置页面
   openAttachmentsWindow:
     title: 打开附件管理器
-    description: 打开附件管理器窗口
+    description: 查看、添加和管理项目中的附件
   openBackgroundManagerWindow:
     title: 打开背景管理器
-    description: 打开背景管理器窗口
+    description: 查看已设为背景的图片，或将它们恢复为普通图片节点
   openCacheFolder:
     title: 打开缓存文件夹
     description: 在文件管理器中打开应用缓存文件夹
@@ -2786,13 +2788,16 @@ keyBinds:
     description: 打开逻辑节点的使用文档
   openLogicNodePanel:
     title: 打开逻辑节点面板
-    description: 打开逻辑节点编辑面板
+    description: 浏览可用于自动计算的逻辑节点并添加到画布
   openOfficialDocs:
     title: 官方文档
     description: 在浏览器中打开Project Graph官方文档
   openReferencesWindow:
     title: 打开引用管理器
-    description: 打开引用管理器窗口
+    description: 查看哪些文件引用了本项目或项目中的分组框，需要先保存项目
+  toggleCommandPalette:
+    title: 命令面板
+    description: 按名称搜索功能、快捷键和最近打开的文件
   collaborationSub:
     title: 协作
     description: 协作相关功能

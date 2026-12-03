@@ -4,6 +4,7 @@ import { Project } from "@/core/Project";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 import { allKeyBinds } from "@/core/service/controlService/shortcutKeysEngine/shortcutKeysRegister";
 import { Settings } from "@/core/service/Settings";
+import { TabWorkspace } from "@/core/TabWorkspace";
 import { activeTabAtom, isClassroomModeAtom, store } from "@/state";
 import { Color } from "@graphif/data-structures";
 import { Provider } from "jotai";
@@ -27,11 +28,15 @@ import {
 } from "lucide-react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { parse } from "yaml";
 import ToolbarContent from "./toolbar-content";
 
 vi.mock("@/core/Project", () => ({ Project: class {} }));
 vi.mock("@/core/Tab", () => ({ isResourceTab: () => false }));
+vi.mock("@/core/TabWorkspace", () => ({ TabWorkspace: { focus: vi.fn() } }));
 vi.mock("@/core/service/controlService/shortcutKeysEngine/shortcutKeysRegister", () => ({ allKeyBinds: [] }));
 const keyBindStore = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), save: vi.fn() }));
 const platform = vi.hoisted(() => ({ isMac: false }));
@@ -42,9 +47,19 @@ vi.mock("@/utils/platform", async (importOriginal) => ({
     return platform.isMac;
   },
 }));
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => (key === "actions.alignTop" ? "上对齐" : key) }),
-}));
+vi.mock("react-i18next", () => {
+  const translations: Record<string, string> = {
+    "actions.alignTop": "上对齐",
+    "actions.splitTextNodes": "拆分文本节点",
+    "keyBinds:toggleCommandPalette.title": "命令面板",
+    "keyBinds:toggleCommandPalette.description": "按名称搜索功能、快捷键和最近打开的文件",
+  };
+  return {
+    useTranslation: () => ({
+      t: (key: string, options?: { defaultValue?: string }) => translations[key] ?? options?.defaultValue ?? key,
+    }),
+  };
+});
 vi.mock("@/core/service/feedbackService/ColorManager", () => ({
   ColorManager: {
     getUserEntityFillColors: async () => [new Color(255, 0, 0, 1)],
@@ -157,14 +172,13 @@ beforeEach(async () => {
   store.set(isClassroomModeAtom, false);
   store.set(activeTabAtom, undefined);
   project = {
+    id: "test-project",
     stageManager: { getSelectionSummary: () => String(selected) },
     rectangleSelect: { getRectangle: () => null },
     layoutManager: {
       layoutSelectedWeightedTree: vi.fn(() => true),
-      layoutSelectedFishbone: vi.fn(() => true),
-      isSelectedFishbone: vi.fn(() => false),
-      layoutSelectedBilateralMindMap: vi.fn(() => true),
-      isSelectedBilateralMindMap: vi.fn(() => false),
+      layoutSelectedDiagram: vi.fn(() => true),
+      isSelectedDiagram: vi.fn(() => false),
       cancelSelectedDiagram: vi.fn(() => true),
     },
     canvas: { element: document.createElement("canvas") },
@@ -504,6 +518,70 @@ it("reserves a description row in More and updates it as the mouse moves between
   await act(async () => button("align").click());
   await act(async () => pointer(button("keyBinds:alignTop.title").parentElement!, "pointerover"));
   expect(findDescription("align")).toBeNull();
+});
+
+it("shows named feature buttons in More and runs them through the toolbar shortcuts", async () => {
+  const openCommands = vi.fn();
+  const splitNodes = vi.fn();
+  KeyBindsUI.registerOneUIKeyBind("toggleCommandPalette", "C-k", true, openCommands);
+  KeyBindsUI.registerOneUIKeyBind(
+    "splitTextNodes",
+    "k e i",
+    true,
+    splitNodes,
+    undefined,
+    undefined,
+    () => selected > 0,
+  );
+
+  await render();
+  expect(button("命令面板")).toBeNull();
+  await act(async () => button("more").click());
+
+  const commandButton = button("命令面板");
+  const splitButton = button("拆分文本节点");
+  expect(panel("more")?.contains(commandButton)).toBe(true);
+  expect(commandButton.textContent).toBe("命令面板");
+  expect(commandButton.getAttribute("aria-description")).toBe("按名称搜索功能、快捷键和最近打开的文件");
+  expect(splitButton.disabled).toBe(true);
+
+  await act(async () => {
+    selected = 1;
+    vi.advanceTimersByTime(100);
+  });
+  expect(splitButton.disabled).toBe(false);
+  await act(async () => splitButton.click());
+  expect(splitNodes).toHaveBeenCalledExactlyOnceWith(project, "toolbar");
+  expect(panel("more")).toBeNull();
+
+  await act(async () => button("more").click());
+  await act(async () => button("命令面板").click());
+  expect(TabWorkspace.focus).toHaveBeenLastCalledWith(project.id);
+  expect(openCommands).toHaveBeenCalledExactlyOnceWith(project, "toolbar");
+});
+
+it.each(["en", "id", "zh_CN", "zh_TW", "zh_TWC"])("loads More action labels and descriptions from %s", (language) => {
+  const { keyBinds } = parse(readFileSync(resolve(import.meta.dirname, `../locales/${language}.yml`), "utf8"));
+  for (const id of [
+    "toggleCommandPalette",
+    "generateNodeTreeByMarkdown",
+    "generateNodeMermaidByText",
+    "generateNodeGraphByText",
+    "splitTextNodes",
+    "mergeTextNodes",
+    "dagGraphAdjust",
+    "openOutlineWindow",
+    "clickTagPanelButton",
+    "openLogicNodePanel",
+    "openReferencesWindow",
+    "openAttachmentsWindow",
+    "openBackgroundManagerWindow",
+  ]) {
+    expect(keyBinds[id], `keyBinds:${id}`).toMatchObject({
+      title: expect.stringMatching(/\S/),
+      description: expect.stringMatching(/\S/),
+    });
+  }
 });
 
 it("toggles Jump To after the brush with a click or J and preserves the longer J shortcut", async () => {
@@ -869,39 +947,28 @@ it("keeps tidy tree layout under More", async () => {
   expect(tidyTree).toHaveBeenCalledExactlyOnceWith(project, "toolbar");
 });
 
-it("runs Fishbone Diagram from the Layout menu", async () => {
+it.each([
+  ["fishbone", "fish-symbol"],
+  ["bilateralMindMap", "waypoints"],
+  ["organizationChart", "network"],
+  ["logicChartRight", "list-tree"],
+  ["logicChartLeft", "list-tree"],
+] as const)("toggles %s from the Layout menu", async (layout, icon) => {
   await render();
   await act(async () => button("layout").click());
-  const fishbone = [...panel("layout")!.querySelectorAll("button")].find(
-    (action) => action.textContent === "canvasToolbar:actions.fishboneLayout",
-  )!;
-  expect(fishbone.querySelector("svg.lucide-fish-symbol")).not.toBeNull();
-  expect(fishbone.getAttribute("aria-pressed")).toBe("false");
-  await act(async () => fishbone.click());
-  expect(project.layoutManager.layoutSelectedFishbone).toHaveBeenCalledOnce();
+  const label = `canvasToolbar:actions.${layout}Layout`;
+  const action = [...panel("layout")!.querySelectorAll("button")].find((action) => action.textContent === label)!;
+  expect(action.querySelector(`svg.lucide-${icon}`)).not.toBeNull();
+  expect(action.getAttribute("aria-pressed")).toBe("false");
+  await act(async () => action.click());
+  expect(project.layoutManager.layoutSelectedDiagram).toHaveBeenCalledExactlyOnceWith(layout);
   expect(panel("layout")).toBeNull();
-  vi.mocked(project.layoutManager.isSelectedFishbone).mockReturnValue(true);
+  vi.mocked(project.layoutManager.isSelectedDiagram).mockImplementation((kind) => kind === layout);
   await act(async () => button("layout").click());
-  expect(panel("layout")!.querySelector('button[aria-pressed="true"]')?.textContent).toBe(
-    "canvasToolbar:actions.fishboneLayout",
-  );
-  await act(async () => panel("layout")!.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')!.click());
-  expect(project.layoutManager.cancelSelectedDiagram).toHaveBeenCalledExactlyOnceWith("fishbone");
-});
-
-it("runs the two-sided mind map layout from the Layout menu", async () => {
-  await render();
-  await act(async () => button("layout").click());
-  const mindMap = [...panel("layout")!.querySelectorAll("button")].find(
-    (action) => action.textContent === "canvasToolbar:actions.bilateralMindMapLayout",
-  )!;
-  await act(async () => mindMap.click());
-  expect(project.layoutManager.layoutSelectedBilateralMindMap).toHaveBeenCalledOnce();
-  expect(panel("layout")).toBeNull();
-  vi.mocked(project.layoutManager.isSelectedBilateralMindMap).mockReturnValue(true);
-  await act(async () => button("layout").click());
-  await act(async () => panel("layout")!.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')!.click());
-  expect(project.layoutManager.cancelSelectedDiagram).toHaveBeenCalledExactlyOnceWith("bilateralMindMap");
+  const active = panel("layout")!.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')!;
+  expect(active.textContent).toBe(label);
+  await act(async () => active.click());
+  expect(project.layoutManager.cancelSelectedDiagram).toHaveBeenCalledExactlyOnceWith(layout);
 });
 
 it("shows both font-size controls and their shortcuts under More", async () => {

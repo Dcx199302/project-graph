@@ -3,8 +3,11 @@ import { Renderer } from "@/core/render/canvas2d/renderer";
 import {
   fishboneAxisPoint,
   fishboneAxisRectangle,
+  fishboneRibBendRatio,
+  isOrthogonalDiagram,
   type FishboneRoute,
-  type MindMapSide,
+  type TreeDiagramDirection,
+  usesDiagramUnderlines,
 } from "@/core/service/controlService/autoLayoutEngine/directedLayouts";
 import { Settings } from "@/core/service/Settings";
 import { getLayoutItem, getLayoutScope } from "@/core/stage/stageManager/basicMethods/sectionLayout";
@@ -45,12 +48,12 @@ export class LineEdge extends Edge {
   @serializable
   public fishboneOrder?: number;
   @serializable
-  public mindMapSide?: MindMapSide;
+  public mindMapSide?: TreeDiagramDirection;
   @serializable
   public mindMapOrder?: number;
   public hasParallelLineEdge = false;
   private layoutGeometry?: {
-    route: FishboneRoute | "mindMap";
+    route: FishboneRoute | "mindMap" | "organization";
     direction: Direction;
     underlineSource: boolean;
     source: ConnectableEntity;
@@ -86,8 +89,10 @@ export class LineEdge extends Edge {
     const route =
       this.graphLayout === "fishbone"
         ? this.fishboneRoute
-        : this.graphLayout === "bilateralMindMap" && this.mindMapSide !== undefined
-          ? "mindMap"
+        : isOrthogonalDiagram(this.graphLayout) && this.mindMapSide !== undefined
+          ? this.graphLayout === "organizationChart"
+            ? "organization"
+            : "mindMap"
           : undefined;
     if (!route) return;
     // 用布局中的分组边界接线，实际连接对象仍保留在组内。
@@ -102,9 +107,10 @@ export class LineEdge extends Edge {
       targetItem.isHiddenBySectionCollapse
     )
       return;
-    const direction = (route === "mindMap" ? this.mindMapSide : this.fishboneDirection) ?? Direction.Right;
+    const direction =
+      (route === "mindMap" || route === "organization" ? this.mindMapSide : this.fishboneDirection) ?? Direction.Right;
     const underlineSource =
-      route === "mindMap" && sourceItem instanceof TextNode && sourceItem.diagramLayout !== "bilateralMindMap";
+      route === "mindMap" && sourceItem instanceof TextNode && !usesDiagramUnderlines(sourceItem.diagramLayout);
     const sourceRect = sourceItem.collisionBox.getRectangle();
     const targetRect = targetItem.collisionBox.getRectangle();
     const cached = this.layoutGeometry;
@@ -139,8 +145,9 @@ export class LineEdge extends Edge {
     } else if (route === "rib") {
       const start = above ? source.topCenter : source.bottomCenter;
       const end = target.leftCenter;
-      const rise = Math.min(16, Math.abs(end.y - start.y));
-      points = [start, new Vector(start.x, end.y + (above ? rise : -rise)), new Vector(start.x + 24, end.y), end];
+      const run = Math.min(24, (target.left - source.right) * fishboneRibBendRatio);
+      const rise = Math.min((2 / 3) * run, Math.abs(end.y - start.y));
+      points = [start, new Vector(start.x, end.y + (above ? rise : -rise)), new Vector(start.x + run, end.y), end];
     } else {
       const start = source.rightCenter;
       const end = target.leftCenter;
@@ -218,7 +225,7 @@ export class LineEdge extends Edge {
     // 布局换边后，原先固定在背面的端点会让曲线折返。
     const fixedOutsideMindMap =
       this.fixedEndpoints &&
-      this.graphLayout !== "bilateralMindMap" &&
+      !isOrthogonalDiagram(this.graphLayout) &&
       !(
         this.source instanceof TextNode &&
         this.source.isBilateralMindMapTopic &&
@@ -258,7 +265,7 @@ export class LineEdge extends Edge {
       fishboneRoute = undefined as FishboneRoute | undefined,
       fishboneDirection = undefined as Direction | undefined,
       fishboneOrder = undefined as number | undefined,
-      mindMapSide = undefined as MindMapSide | undefined,
+      mindMapSide = undefined as TreeDiagramDirection | undefined,
       mindMapOrder = undefined as number | undefined,
     },
     /** true表示解析状态，false表示解析完毕 */

@@ -101,7 +101,7 @@ canvasToolbar:
     changed: 排版期間選取範圍或圖形已變更，請重新套用排版
     noWeightedTree: 請選一個有下游節點的起點，或多個用有向連線串起來的節點
     noFishbone: 請選有向樹上的任一節點，或選多個用連線串起來的節點
-    noBilateralMindMap: 請選有向樹上的任一節點，或框選整棵樹
+    noDirectedTree: 請選有向樹上的任一節點，或框選整棵樹
   actions:
     createTextNodeFromCameraLocation: 置中新增
     createTextNodeFromMouseLocation: 游標處新增
@@ -126,12 +126,17 @@ canvasToolbar:
     weightedTreeLayout: 權重排版
     fishboneLayout: 魚骨圖
     bilateralMindMapLayout: 雙向心智圖
+    organizationChartLayout: 組織架構圖
+    logicChartRightLayout: 邏輯圖（向右）
+    logicChartLeftLayout: 邏輯圖（向左）
     toggleDiagramLayout: 再點一次已啟用的排版就能恢復自由排版
     textNodeToSection: 轉群組框
     unpackEntityFromSection: 拆包
     folderSection: 摺疊/展開
     toggleSectionLock: 鎖定/解鎖
     createTwinTextNode: 孿生節點
+    splitTextNodes: 拆分文字節點
+    mergeTextNodes: 合併文字節點
     createUndirectedEdgeFromEntities: 無向連線
     createMTUEdgeConvex: 凸包
     connectAllSelectedEntities: 兩兩連線
@@ -839,15 +844,9 @@ settings:
       subfolder: 子資料夾備份（{filename}_backup）
   scaleExponent:
     title: 視角縮放速度
-    description: '《目前縮放倍數》會不斷地以一定倍率無限逼近《目標縮放倍數》
-
-      當逼近得足夠近時（小於0.0001），會自動停止縮放
-
-      值為1代表縮放會立刻完成，沒有中間的過渡效果
-
-      值為0代表縮放永遠都不會完成，可模擬鎖死效果
-
-      注意：若您在縮放畫面時感到卡頓，請調成1'
+    description: |
+      調整視角接近目標倍率的速度。接近目標時會自動完成縮放，減少線條閃動。
+      設為 1 時立即套用目標倍率，設為 0 時鎖定這類縮放。
   cameraZoomInLimitBehavior:
     title: 放大到極限時的行為
     description: 當視野縮放放大到超過縮放上限時觸發
@@ -1662,15 +1661,6 @@ controlSettingsGroup:
   generateKeyboardLayout:
     title: 生成鍵盤佈局圖
     description: 根據當前快捷鍵配置生成鍵盤佈局圖片
-  generateNodeGraphByText:
-    title: 根據文本生成網狀結構
-    description: 根據純文本格式的關係描述自動生成網狀節點結構
-  generateNodeMermaidByText:
-    title: 根據Mermaid生成嵌套結構
-    description: 根據Mermaid格式文本自動生成嵌套框結構
-  generateNodeTreeByMarkdown:
-    title: 根據Markdown生成樹狀結構
-    description: 根據Markdown標題層級自動生成樹狀節點結構
   generateNodeTreeByText:
     title: 根據文本生成樹狀結構
     description: 根據縮進格式的純文本自動生成樹狀節點結構
@@ -1716,12 +1706,6 @@ controlSettingsGroup:
   openAppearanceSettings:
     title: 打開外觀設置
     description: 打開外觀與主題設置頁面
-  openAttachmentsWindow:
-    title: 打開附件管理器
-    description: 打開附件管理器窗口
-  openBackgroundManagerWindow:
-    title: 打開背景管理器
-    description: 打開背景管理器窗口
   openCacheFolder:
     title: 打開緩存文件夾
     description: 在文件管理器中打開應用緩存文件夾
@@ -1752,15 +1736,9 @@ controlSettingsGroup:
   openLogicNodeDocs:
     title: 打開邏輯節點文檔
     description: 打開邏輯節點的使用文檔
-  openLogicNodePanel:
-    title: 打開邏輯節點面板
-    description: 打開邏輯節點編輯面板
   openOfficialDocs:
     title: 官方文檔
     description: 在瀏覽器中打開Project Graph官方文檔
-  openReferencesWindow:
-    title: 打開引用管理器
-    description: 打開引用管理器窗口
   collaborationSub:
     title: 協作
     description: 協作相關功能
@@ -1862,6 +1840,30 @@ visualSettingsGroup:
 keyBinds:
   title: 快速鍵綁定
   none: 未綁定快捷鍵
+  generateNodeGraphByText:
+    title: 根據文本生成網狀結構
+    description: 根據純文本格式的關係描述自動生成網狀節點結構
+  generateNodeMermaidByText:
+    title: 根據Mermaid生成嵌套結構
+    description: 根據Mermaid格式文本自動生成嵌套框結構
+  generateNodeTreeByMarkdown:
+    title: 根據Markdown生成樹狀結構
+    description: 根據Markdown標題層級自動生成樹狀節點結構
+  openAttachmentsWindow:
+    title: 打開附件管理器
+    description: 打開附件管理器窗口
+  openBackgroundManagerWindow:
+    title: 打開背景管理器
+    description: 打開背景管理器窗口
+  openLogicNodePanel:
+    title: 打開邏輯節點面板
+    description: 打開邏輯節點編輯面板
+  openReferencesWindow:
+    title: 打開引用管理器
+    description: 打開引用管理器窗口
+  toggleCommandPalette:
+    title: 指令面板
+    description: 依名稱搜尋功能、快速鍵和最近開啟的檔案
   test:
     title: 测试
     description: 僅用於測試快速鍵自定義綁定功能功能

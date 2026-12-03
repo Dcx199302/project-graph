@@ -64,6 +64,11 @@ import { StraightEdgeRenderer } from "@/core/render/canvas2d/entityRenderer/edge
 import { SectionRenderer } from "@/core/render/canvas2d/entityRenderer/section/SectionRenderer";
 import { TreeImporter } from "@/core/service/dataGenerateService/stageImportEngine/TreeImporter";
 import { ControllerNodeConnectionClass } from "@/core/service/controlService/controller/concrete/ControllerNodeConnection";
+import { AICanvasActivity } from "@/core/service/dataManageService/aiEngine/AICanvasActivity";
+import { AIObjectReferenceRegistry } from "@/core/service/dataManageService/aiEngine/AIObjectReferenceRegistry";
+import { createBuiltInToolAgentTools } from "@/core/service/dataManageService/aiEngine/BuiltInToolAgentAdapter";
+import { analyzeGraphStructures } from "@/core/algorithm/graphStructureAnalysis";
+import { RectangleTransformEffect } from "@/core/service/feedbackService/effectEngine/concrete/RectangleTransformEffect";
 
 function createStageManager(stage: object[]) {
   return new StageManager({ stage } as never);
@@ -663,6 +668,151 @@ function createProjectWithHistory() {
   project.sectionCollisionSolver = new SectionCollisionSolver(project);
   return project;
 }
+
+it("reports real AI canvas commits and ignores stable objects whose serialized positions changed", () => {
+  const project = createProjectWithHistory();
+  const [removed, moved, peer] = ["Removed", "Moved", "Peer"].map((text) => new TextNode(project, { text }));
+  const edge = lineEdge([moved, peer]);
+  const group = new Section(project, { children: [moved, peer] });
+  project.stage.push(removed, group, moved, peer, edge);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  const addEffects = vi.fn();
+  const resetByRectangle = vi.fn();
+  const resetCountdownTimer = vi.fn();
+  Object.assign(project, {
+    effects: { addEffect: vi.fn(), addEffects },
+    camera: { resetByRectangle },
+    controller: { resetCountdownTimer },
+    stageStyleManager: { currentStyle: { CollideBoxSelected: Color.Blue, CollideBoxPreSelected: Color.Blue } },
+  });
+  const activity = new AICanvasActivity(project);
+  const edit = activity.start();
+  expect(activity.getSnapshot().pending).toBe(1);
+  activity.observe(() => project.historyManager.recordStep());
+  expect(activity.getSnapshot().changes).toEqual([]);
+  activity.observe(() => {
+    project.stageManager.delete(removed);
+    project.historyManager.recordStep();
+  });
+  expect(activity.getSnapshot().changes[0]).toMatchObject({ added: 0, updated: 0, removed: 1 });
+
+  activity.observe(() => {
+    moved.moveTo(new Vector(400, 300));
+    project.historyManager.recordStep();
+  });
+  expect(activity.getSnapshot().changes[1]).toMatchObject({ added: 0, updated: 2, removed: 0 });
+  expect(activity.getSnapshot().changes[1].bounds).toEqual(group.rectangle);
+  expect(addEffects).toHaveBeenCalledTimes(2);
+  const movement = (addEffects.mock.calls[1][0] as RectangleTransformEffect[]).find(
+    (effect) => effect instanceof RectangleTransformEffect && effect.endRectangle.center.equals(moved.rectangle.center),
+  )!;
+  const start = movement.getCurrentRectangle().left;
+  movement.tick(project);
+  expect(movement.getCurrentRectangle().left).toBeGreaterThan(start);
+  expect(movement.getCurrentRectangle().left).toBeLessThan(moved.rectangle.left);
+  expect(resetCountdownTimer).toHaveBeenCalledTimes(2);
+  expect(resetByRectangle).not.toHaveBeenCalled();
+  edit.finish();
+  expect(activity.getSnapshot().pending).toBe(0);
+  activity.reset();
+  expect(activity.getSnapshot().changes).toEqual([]);
+});
+
+it("publishes canvas feedback through the chat tool path only for a committed edit", async () => {
+  const project = createProjectWithHistory();
+  const [source, target] = ["Source", "Target"].map((text) => new TextNode(project, { text }));
+  target.moveTo(new Vector(200, 0));
+  const edge = new LineEdge(project, { associationList: [source, target] });
+  project.stage.push(source, target, edge);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  Object.assign(project, {
+    controller: { resetCountdownTimer: vi.fn() },
+    stageStyleManager: { currentStyle: { CollideBoxSelected: Color.Blue } },
+  });
+  const activity = new AICanvasActivity(project);
+  const references = new AIObjectReferenceRegistry(project);
+  const tools = createBuiltInToolAgentTools(project, references, activity) as unknown as Record<
+    string,
+    { execute: (input: unknown, options?: { abortSignal: AbortSignal }) => Promise<string> }
+  >;
+
+  await tools.get_all_nodes.execute({});
+  expect(activity.getSnapshot()).toEqual({ pending: 0, changes: [] });
+  const edgeRef = references.getOrCreateRef(edge);
+  await expect(tools.change_edge_text.execute({ edgeRef, text: "Depends on" })).resolves.toContain("success: true");
+  expect(edge.text).toBe("Depends on");
+  expect(activity.getSnapshot()).toMatchObject({ pending: 0, changes: [{ added: 0, updated: 1, removed: 0 }] });
+  await expect(
+    tools.change_edge_text.execute({ edgeRef, text: "Other" }, { abortSignal: AbortSignal.abort() }),
+  ).rejects.toThrow();
+  expect(edge.text).toBe("Depends on");
+  expect(activity.getSnapshot().pending).toBe(0);
+  expect(activity.getSnapshot().changes).toHaveLength(1);
+});
+
+it.each([0.25, 1, 6])("keeps canvas interaction glyphs the same size at zoom %s", (scale) => {
+  const project = createProjectWithHistory();
+  const [source, target] = ["Source", "Target"].map((text) => new TextNode(project, { text }));
+  target.moveTo(new Vector(200, 0));
+  const edge = lineEdge([source, target]);
+  project.stage.push(source, target, edge);
+  project.stageManager.updateReferences();
+  const renderCircle = vi.fn();
+  const renderPolygonAndFill = vi.fn();
+  Object.assign(project, {
+    camera: { currentScale: scale },
+    renderer: {
+      isOverView: () => false,
+      transformWorld2View: (item: Vector | Rectangle) =>
+        item instanceof Vector
+          ? item.multiply(scale)
+          : new Rectangle(item.location.multiply(scale), item.size.multiply(scale)),
+    },
+    keyboardOnlyTreeEngine: { getNodePreDirection: () => "right" },
+    shapeRenderer: { renderCircle, renderPolygonAndFill },
+    stageStyleManager: { currentStyle: { CollideBoxSelected: Color.Blue } },
+    textNodeRenderer: { renderTextNode: vi.fn() },
+    entityDetailsButtonRenderer: { render: vi.fn() },
+    tagManager: { hasTag: () => false },
+  });
+  new EdgeRenderer(project).renderLineEdgePorts(edge);
+  expect(renderCircle.mock.calls.map(([, radius, , , stroke]) => [radius, stroke])).toEqual([
+    [4, 1.5],
+    [4, 1.5],
+  ]);
+
+  const renderer = new EntityRenderer(project);
+  const viewport = new Rectangle(Vector.getZero(), Vector.same(1000));
+  renderer.renderAllEntities(viewport);
+  expect(renderPolygonAndFill).not.toHaveBeenCalled();
+  renderer.renderAllEntities(viewport, source);
+  expect(renderPolygonAndFill).toHaveBeenCalledOnce();
+  const [a, b, tip] = renderPolygonAndFill.mock.calls[0][0] as Vector[];
+  expect(a.distance(b)).toBeCloseTo(10);
+  expect(tip.x - a.x).toBeCloseTo(6);
+});
+
+it("lists independent graph structures with full root titles and valid associations", () => {
+  const [parent, leaf, isolated, cyclic, absent] = [
+    "A long root title ".repeat(4),
+    "Leaf",
+    "Single",
+    "Loop",
+    "Absent",
+  ].map((title) => textNode(title));
+  const link = lineEdge([parent, leaf]);
+  const loop = lineEdge([cyclic, cyclic]);
+  const entries = analyzeGraphStructures(
+    [parent, leaf, isolated, cyclic],
+    [link, loop, lineEdge([leaf, absent])],
+    (node) => node.uuid,
+  );
+  expect(entries[0]).toMatchObject({ title: parent.uuid.trim(), titleEntity: parent, associations: [link] });
+  expect(entries.find((entry) => entry.titleEntity === isolated)?.type).toBe("isolated");
+  expect(entries.find((entry) => entry.titleEntity === cyclic)?.type).toBe("cyclic");
+});
 
 it("lays out a two-sided mind map with shared elbows and keeps its sides after edits", () => {
   const project = createProjectWithHistory();

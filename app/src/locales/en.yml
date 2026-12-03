@@ -8,6 +8,28 @@ findWindow:
   useRegex: Use regular expression
   invalidRegex: Invalid regular expression
 
+outlinePanel:
+  title: Outline
+  refresh: Refresh outline
+  search: Search nodes or groups
+  structures_one: "{{count}} structure"
+  structures_other: "{{count}} structures"
+  nodes_one: "{{count}} node"
+  nodes_other: "{{count}} nodes"
+  edges_one: "{{count}} connection"
+  edges_other: "{{count}} connections"
+  noMatches: No matching structures
+  empty: The canvas has no nodes yet
+  select: Select structure
+  selectTitle: "Select {{title}}"
+  types:
+    isolated: Isolated
+    path: Chain
+    star: Star
+    tree: Tree
+    dag: DAG
+    cyclic: Cyclic
+
 aiPanel:
   messages: Chat messages
   messageInput: Message
@@ -25,6 +47,16 @@ aiPanel:
   selectedNodes: "Nodes {{count}}"
   selectedEdges: "Edges {{count}}"
   generating: Generating
+  canvasUpdating: Editing the canvas
+  canvasUpdatedLabel: Canvas updated
+  canvasChanges: Change history
+  canvasAdded_one: "Added {{count}} object"
+  canvasAdded_other: "Added {{count}} objects"
+  canvasUpdated_one: "Updated {{count}} object"
+  canvasUpdated_other: "Updated {{count}} objects"
+  canvasRemoved_one: "Removed {{count}} object"
+  canvasRemoved_other: "Removed {{count}} objects"
+  locateCanvasChange: Locate
   newlineShortcut: Shift + Enter for a new line
   stop: Stop
   send: Send

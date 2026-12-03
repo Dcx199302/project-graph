@@ -8,7 +8,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-import { MessageBubble } from "./AIWindow";
+import { Vector } from "@graphif/data-structures";
+import { Rectangle } from "@graphif/shapes";
+import { CanvasActivity, MessageBubble } from "./AIWindow";
 
 vi.mock("@/core/Project", () => ({ Project: class Project {} }));
 vi.mock("@/core/service/Settings", () => ({ Settings: {} }));
@@ -116,5 +118,40 @@ describe("AI chat messages", () => {
     expect(container.textContent).not.toContain("节点 13");
     act(() => getButton("查看详细回复").click());
     expect(container.textContent).toContain(graph);
+  });
+
+  it("shows canvas work live and moves the camera only after the user chooses a change", () => {
+    const bounds = new Rectangle(new Vector(20, 40), new Vector(100, 80));
+    const resetByRectangle = vi.fn();
+    const project = { camera: { resetByRectangle }, controller: { resetCountdownTimer: vi.fn() } };
+    let snapshot = {
+      pending: 1,
+      changes: [] as { added: number; updated: number; removed: number; bounds: Rectangle }[],
+    };
+    let notify = () => {};
+    const activity = {
+      subscribe: (listener: () => void) => {
+        notify = listener;
+        return () => {};
+      },
+      getSnapshot: () => snapshot,
+    };
+    act(() =>
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <CanvasActivity project={project as never} activity={activity} />
+        </I18nextProvider>,
+      ),
+    );
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("正在修改画布");
+    act(() => {
+      snapshot = { pending: 0, changes: [{ added: 1, updated: 2, removed: 0, bounds }] };
+      notify();
+    });
+    expect(container.textContent).toContain("新增 1 个对象 · 更新 2 个对象");
+    expect(resetByRectangle).not.toHaveBeenCalled();
+    act(() => getButton("修改记录").click());
+    act(() => getButton("定位").click());
+    expect(resetByRectangle).toHaveBeenCalledExactlyOnceWith(bounds);
   });
 });

@@ -15,13 +15,12 @@ import {
   approachesMindMapLeafVertically,
   fishboneAxisPoint,
   getMindMapSiblingRows,
-  layoutBilateralMindMap,
-  layoutFishbone,
-  layoutFishboneTree,
+  layoutManagedDiagram,
   layoutVerticalMindMap,
   mindMapDepthScale,
   mindMapSpacing,
   packMindMapSiblingRows,
+  type DiagramPlan,
   type FishboneRoute,
   type MindMapBranch,
   type MindMapSide,
@@ -37,17 +36,6 @@ type MindMapNeighbors = Map<string, Map<string, Direction | undefined>>;
 export type GraphLayout = Exclude<PreservedGraphLayout, "dag">;
 export type MindMapGrowthNode = { text: string; parentIndex?: number };
 type DiagramOptions = { register?: boolean; root?: ConnectableEntity; anchor?: ConnectableEntity };
-type DiagramPlan = {
-  routes: Map<string, FishboneRoute>;
-  directions: Map<string, Direction>;
-  mindMapSides: Map<string, MindMapSide>;
-  parents: Map<string, string>;
-  roots: Set<string>;
-  horizontalRibs: ReadonlySet<string>;
-  sourceEdgeWidths: ReadonlyMap<string, number>;
-  preferredRoot?: string;
-  allowSpanningTree: boolean;
-};
 type DiagramSnapshot = {
   bounds: Map<ConnectableEntity, Rectangle>;
   edges: Map<Edge, { source: ConnectableEntity; target: ConnectableEntity; port: Vector; fixed: boolean }>;
@@ -1663,9 +1651,9 @@ export class AutoLayout {
     rectangles: Map<string, Rectangle>,
     fanParents: Map<string, MindMapBranch>,
     sections: ReadonlySet<string>,
-    selectedRoot?: string,
-    depthOffset = 0,
-    diagram?: DiagramPlan,
+    selectedRoot: string | undefined,
+    depthOffset: number,
+    diagram: DiagramPlan,
   ): Map<string, Rectangle> {
     const unvisited = new Set(rectangles.keys());
     const components: { nodes: MindMapNode[]; degreeSum: number }[] = [];
@@ -1687,56 +1675,11 @@ export class AutoLayout {
     const placements = new Map<string, Rectangle>();
     const occupied: Rectangle[] = [];
     for (const { nodes, degreeSum } of components) {
-      let group: Map<string, Rectangle>;
+      let group: Map<string, Rectangle> | undefined;
       if (layout !== "mindMap") {
         if (!degreeSum) continue;
         const bounds = new Map(nodes.map(({ id, rectangle }) => [id, rectangle]));
-        const plan = diagram!;
-        const roots = nodes.filter(({ id }) => !incoming.get(id)!.size);
-        const inferred =
-          roots.length === 1 ? roots[0] : roots.length === 0 && plan.allowSpanningTree ? nodes[0] : undefined;
-        const root = nodes.find(({ id }) => id === plan.preferredRoot)?.id ?? inferred?.id;
-        let treeIncoming = incoming;
-        let treeOutgoing = outgoing;
-        if (
-          root !== undefined &&
-          (plan.allowSpanningTree ||
-            root === plan.preferredRoot ||
-            nodes.every(({ id }) => incoming.get(id)!.size <= 1))
-        ) {
-          treeIncoming = new Map(nodes.map(({ id }) => [id, new Set<string>()]));
-          treeOutgoing = new Map(nodes.map(({ id }) => [id, new Set<string>()]));
-          const reached = new Set([root]);
-          for (const source of reached) {
-            for (const target of outgoing.get(source)!) {
-              if (reached.has(target)) continue;
-              reached.add(target);
-              treeOutgoing.get(source)!.add(target);
-              treeIncoming.get(target)!.add(source);
-            }
-          }
-          if (reached.size === nodes.length) {
-            plan.roots.add(root);
-            for (const [target, parents] of treeIncoming) {
-              for (const parent of parents) plan.parents.set(target, parent);
-            }
-          }
-        }
-        if (layout === "bilateralMindMap") {
-          if (root === undefined || !plan.roots.has(root)) continue;
-          group = layoutBilateralMindMap(root, bounds, treeOutgoing, plan.mindMapSides);
-        } else {
-          group =
-            layoutFishboneTree(
-              bounds,
-              treeIncoming,
-              treeOutgoing,
-              plan.routes,
-              plan.directions,
-              plan.sourceEdgeWidths,
-              plan.horizontalRibs,
-            ) ?? layoutFishbone(bounds, incoming, outgoing);
-        }
+        group = layoutManagedDiagram(layout, bounds, incoming, outgoing, diagram);
       } else {
         const focus = nodes.find(({ id }) => id === selectedRoot);
         const { root, growthDirection } = focus
@@ -1753,6 +1696,7 @@ export class AutoLayout {
           growthDirection,
         );
       }
+      if (!group) continue;
       const bounds = Rectangle.getBoundingRectangle([...group.values()]);
       const main = occupied[0];
       const gap = layout === "mindMap" ? mindMapSpacing.groups : 64;

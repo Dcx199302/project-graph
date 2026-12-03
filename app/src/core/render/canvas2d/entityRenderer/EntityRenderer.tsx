@@ -19,6 +19,13 @@ import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { ExtensionEntityRenderer } from "./ExtensionEntityRenderer";
 
+const growthDirection = {
+  right: new Vector(1, 0),
+  left: new Vector(-1, 0),
+  up: new Vector(0, -1),
+  down: new Vector(0, 1),
+};
+
 /**
  * 处理节点相关的绘制
  */
@@ -117,13 +124,13 @@ export class EntityRenderer {
   /**
    * 统一渲染所有实体
    */
-  renderAllEntities(viewRectangle: Rectangle) {
+  renderAllEntities(viewRectangle: Rectangle, growthTarget?: Entity) {
     const entities = this.project.stageManager.getEntities();
 
     // 先渲染所有背景图片
     entities.forEach((entity) => {
       if (this.isBackgroundImageNode(entity) && !this.project.renderer.isOverView(viewRectangle, entity)) {
-        this.renderEntity(entity);
+        this.renderEntity(entity, entity === growthTarget);
       }
     });
 
@@ -132,7 +139,7 @@ export class EntityRenderer {
       if (this.isBackgroundImageNode(entity) || this.shouldSkipEntity(entity, viewRectangle)) {
         continue;
       }
-      this.renderEntity(entity);
+      this.renderEntity(entity, entity === growthTarget);
     }
     // 3 遍历所有section实体，画分组边框
     for (const section of this.project.stageManager.getSections()) {
@@ -166,7 +173,7 @@ export class EntityRenderer {
    * 父渲染函数,这里在代码上游不会传入Section
    * @param entity
    */
-  renderEntity(entity: Entity) {
+  private renderEntity(entity: Entity, showGrowthDirection = false) {
     // section 折叠不画
     if (entity.isHiddenBySectionCollapse) {
       return;
@@ -203,8 +210,7 @@ export class EntityRenderer {
     this.renderEntityDetails(entity);
     this.renderEntityDebug(entity);
     this.renderEntityTagShap(entity);
-    // 所有 ConnectableEntity 选中时渲染生长方向三角形
-    if (entity instanceof ConnectableEntity && entity.isSelected) {
+    if (showGrowthDirection && entity instanceof ConnectableEntity) {
       this.renderGrowthDirectionTriangle(entity);
     }
   }
@@ -432,72 +438,17 @@ export class EntityRenderer {
     );
   }
 
-  /**
-   * 在 ConnectableEntity 选中时，于碰撞箱对应方向的中点外侧渲染一个小三角形，表示生长方向。
-   * 三角形在世界坐标系中定义，随画布缩放/平移正确跟随节点。
-   *
-   * 尺寸说明（世界单位）：
-   *   halfWidth = 12  垂直于生长方向的半宽（固定大小，不随节点尺寸变化）
-   *   depth     = 14  沿生长方向的深度
-   *   gap       = 2   底边距选中框外边缘的偏移，让三角形露出节点外面一些
-   */
   private renderGrowthDirectionTriangle(entity: ConnectableEntity): void {
-    const direction = this.project.keyboardOnlyTreeEngine.getNodePreDirection(entity);
-    const rect = entity.collisionBox.getRectangle();
-
+    const direction = growthDirection[this.project.keyboardOnlyTreeEngine.getNodePreDirection(entity)];
+    const rect = this.project.renderer.transformWorld2View(entity.collisionBox.getRectangle());
+    const base = rect.center.add(new Vector(direction.x * (rect.width / 2 + 11), direction.y * (rect.height / 2 + 11)));
+    const perpendicular = new Vector(-direction.y, direction.x).multiply(5);
     const triangleColor = this.project.stageStyleManager.currentStyle.CollideBoxSelected.toNewAlpha(0.6);
-
-    // 固定大小的小三角形，不随节点尺寸变化
-    const halfWidth = 12; // 垂直于生长方向的半宽
-    const depth = 14; // 沿生长方向的深度
-    // 选中框外扩 7.5 世界单位，gap=10 让三角形底边与选中框之间有明显间隔
-    const gap = 10;
-
-    let worldPoints: Vector[];
-    switch (direction) {
-      case "right": {
-        const baseX = rect.right + gap + 7.5;
-        const cy = rect.center.y;
-        worldPoints = [
-          new Vector(baseX, cy - halfWidth),
-          new Vector(baseX, cy + halfWidth),
-          new Vector(baseX + depth, cy),
-        ];
-        break;
-      }
-      case "left": {
-        const baseX = rect.left - gap - 7.5;
-        const cy = rect.center.y;
-        worldPoints = [
-          new Vector(baseX, cy - halfWidth),
-          new Vector(baseX, cy + halfWidth),
-          new Vector(baseX - depth, cy),
-        ];
-        break;
-      }
-      case "up": {
-        const baseY = rect.top - gap - 7.5;
-        const cx = rect.center.x;
-        worldPoints = [
-          new Vector(cx - halfWidth, baseY),
-          new Vector(cx + halfWidth, baseY),
-          new Vector(cx, baseY - depth),
-        ];
-        break;
-      }
-      case "down": {
-        const baseY = rect.bottom + gap + 7.5;
-        const cx = rect.center.x;
-        worldPoints = [
-          new Vector(cx - halfWidth, baseY),
-          new Vector(cx + halfWidth, baseY),
-          new Vector(cx, baseY + depth),
-        ];
-        break;
-      }
-    }
-
-    const viewPoints = worldPoints!.map((p) => this.project.renderer.transformWorld2View(p));
-    this.project.shapeRenderer.renderPolygonAndFill(viewPoints, triangleColor, Color.Transparent, 0);
+    this.project.shapeRenderer.renderPolygonAndFill(
+      [base.subtract(perpendicular), base.add(perpendicular), base.add(direction.multiply(6))],
+      triangleColor,
+      Color.Transparent,
+      0,
+    );
   }
 }

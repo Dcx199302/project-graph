@@ -14,19 +14,12 @@ export class CollisionBoxRenderer {
 
   private get dynamicScale() {
     if (!Settings.enableCollisionBoxAutoWidth) return 1;
-    return this.project.camera.isDefaultZoom() ? this.project.camera.currentScale : 1;
-  }
-
-  private get reDynamicScale() {
-    if (!Settings.enableCollisionBoxAutoWidth) return 1;
-    return this.project.camera.isDefaultZoom() ? 1 : 1 / this.project.camera.currentScale;
+    const scale = this.project.camera.currentScale;
+    return scale > 0.1 ? Math.min(1.25, Math.max(0.75, scale)) : 1;
   }
 
   private renderRectangleOutline(shape: Rectangle, color: Color, dashed: boolean = false) {
-    const viewRect = new Rectangle(
-      this.project.renderer.transformWorld2View(shape.location.subtract(Vector.same(5 * this.reDynamicScale))),
-      shape.size.add(Vector.same(10 * this.reDynamicScale)).multiply(this.project.camera.currentScale),
-    );
+    const viewRect = this.project.renderer.transformWorld2View(shape).expandFromCenter(5 * this.dynamicScale);
     if (dashed) {
       this.project.shapeRenderer.renderDashedRect(
         viewRect,
@@ -84,7 +77,7 @@ export class CollisionBoxRenderer {
       } else if (shape instanceof Circle) {
         this.project.shapeRenderer.renderCircle(
           this.project.renderer.transformWorld2View(shape.location),
-          (shape.radius + 7.5) * this.project.camera.currentScale,
+          shape.radius * this.project.camera.currentScale + 7.5 * this.dynamicScale,
           Color.Transparent,
           color,
           10 * this.dynamicScale,

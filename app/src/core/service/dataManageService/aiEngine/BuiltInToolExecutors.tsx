@@ -756,7 +756,12 @@ addExecutor("sort_selected_nodes_by_x", () => (project, { current_order, desired
 addExecutor(
   "search_and_add_image_node",
   () =>
-    async (project, { query, preferredOrientation, maxDisplaySize }, references, { abortSignal }) => {
+    async (
+      project,
+      { query, preferredOrientation, maxDisplaySize },
+      references,
+      { abortSignal, reportCanvasAddition },
+    ) => {
       const [imageUtils, imageNodeFactory, entityDetailsManager, openverseImageSearch] = await Promise.all([
         import("@/core/service/dataManageService/imageUtils"),
         import("@/core/service/dataManageService/imageNodeFactory"),
@@ -780,6 +785,7 @@ addExecutor(
         details: createOpenverseImageDetails(candidate, DetailsManager.markdownToDetails),
       });
       project.historyManager.recordStep();
+      reportCanvasAddition?.(node);
       const license = candidate.license?.match(/^[a-z0-9-]{1,32}$/i) ? candidate.license.toLowerCase() : undefined;
       return {
         ref: references.getOrCreateRef(node),

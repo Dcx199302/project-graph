@@ -387,6 +387,11 @@ export class HistoryManager {
   private currentManager: HistoryManagerAbs;
   private batchDepth = 0;
   private pendingStep = false;
+  private _commitRevision = 0;
+
+  get commitRevision() {
+    return this._commitRevision;
+  }
 
   constructor(private readonly project: Project) {
     project.autoLayout?.resetDiagramTracking?.(true);
@@ -415,7 +420,10 @@ export class HistoryManager {
       this.pendingStep = true;
     } else {
       this.project.autoLayout?.reflowDiagrams?.();
-      if (this.currentManager.recordStep()) this.project.emit("stage-commit");
+      if (this.currentManager.recordStep()) {
+        this._commitRevision++;
+        this.project.emit("stage-commit");
+      }
     }
   }
 
@@ -437,16 +445,20 @@ export class HistoryManager {
    * 撤销
    */
   public undo(): void {
+    const changed = this.canUndo;
     this.currentManager.undo();
     this.project.autoLayout?.resetDiagramTracking?.();
+    if (changed) this.project.emit("stage-restored");
   }
 
   /**
    * 反撤销
    */
   public redo(): void {
+    const changed = this.canRedo;
     this.currentManager.redo();
     this.project.autoLayout?.resetDiagramTracking?.();
+    if (changed) this.project.emit("stage-restored");
   }
 
   /**
@@ -464,6 +476,7 @@ export class HistoryManager {
   public clearHistory(): void {
     this.currentManager.clearHistory();
     this.project.autoLayout?.resetDiagramTracking?.();
+    this.project.emit("stage-restored");
   }
 
   /**

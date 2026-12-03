@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { Color, Vector } from "@graphif/data-structures";
-import { Line } from "@graphif/shapes";
+import { Line, Rectangle } from "@graphif/shapes";
 import type { Project } from "@/core/Project";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 
@@ -53,4 +53,23 @@ describe("line collision outlines", () => {
     expect(ctx.setLineDash).toHaveBeenCalledWith([]);
     expect(ctx.restore).toHaveBeenCalledOnce();
   });
+});
+
+it.each([0.05, 1, 3, 20])("keeps selection padding and stroke readable at zoom %s", (scale) => {
+  const renderRect = vi.fn();
+  const renderer = new CollisionBoxRenderer({
+    camera: { currentScale: scale },
+    renderer: {
+      transformWorld2View: (rect: Rectangle) => new Rectangle(rect.location.multiply(scale), rect.size.multiply(scale)),
+    },
+    shapeRenderer: { renderRect },
+  } as unknown as Project);
+  renderer.render(new CollisionBox([new Rectangle(Vector.getZero(), Vector.same(120))]), Color.White);
+
+  const [view, , , width] = renderRect.mock.calls[0];
+  expect(view.left).toBeGreaterThanOrEqual(-6.25);
+  expect(view.left).toBeLessThanOrEqual(-3.75);
+  expect(view.center).toEqual(Vector.same(60 * scale));
+  expect(width).toBeGreaterThanOrEqual(1.5);
+  expect(width).toBeLessThanOrEqual(2.5);
 });

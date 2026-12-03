@@ -2,6 +2,7 @@ import { Project, service } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
+import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
 import { ArcEdge } from "@/core/stage/stageObject/association/ArcEdge";
 import { CubicCatmullRomSplineEdge } from "@/core/stage/stageObject/association/CubicCatmullRomSplineEdge";
@@ -179,9 +180,14 @@ export class Renderer {
 
   // 渲染一切实体相关的要素
   private renderStageElementsWithoutReactions(viewRectangle: Rectangle) {
+    const selection = this.project.stageManager.getSelectedStageObjects();
+    const singleSelection = selection.length === 1 ? selection[0] : undefined;
     this.project.entityRenderer.renderAllSectionsBackground(viewRectangle);
-    this.renderEntities(viewRectangle);
-    this.renderEdges(viewRectangle); // 先渲染实体再渲染连线，因为连线要在图片上面
+    this.project.entityRenderer.renderAllEntities(
+      viewRectangle,
+      singleSelection instanceof Entity ? singleSelection : undefined,
+    );
+    this.renderEdges(viewRectangle, singleSelection instanceof LineEdge ? singleSelection : undefined);
     this.project.entityRenderer.renderAllSectionTitles(viewRectangle);
     this.renderTags(viewRectangle);
     // debug
@@ -710,11 +716,7 @@ export class Renderer {
       );
     }
   }
-  private renderEntities(viewRectangle: Rectangle) {
-    this.project.entityRenderer.renderAllEntities(viewRectangle);
-  }
-
-  private renderEdges(viewRectangle: Rectangle) {
+  private renderEdges(viewRectangle: Rectangle, selectedEdge?: LineEdge) {
     this.renderedEdges = 0;
     for (const association of this.project.stageManager.getAssociations()) {
       if (this.isOverView(viewRectangle, association)) {
@@ -727,11 +729,8 @@ export class Renderer {
       ctx.save();
       const isMindMapLine =
         association instanceof LineEdge && association.graphLayout === "bilateralMindMap" && association.layoutLines;
-      const drawMindMapPorts =
-        association instanceof LineEdge &&
-        association.isSelected &&
-        !association.isHiddenBySectionCollapse &&
-        association.associationList.some((node) => node instanceof TextNode && node.isBilateralMindMapTopic);
+      const showPorts =
+        association === selectedEdge && association instanceof LineEdge && !association.isHiddenBySectionCollapse;
       // 连线在图片上方绘制，但不能覆盖端点文本；逐个裁剪也能处理节点重叠。
       for (const entity of association.associationList) {
         if (
@@ -752,7 +751,7 @@ export class Renderer {
           this.project.multiTargetUndirectedEdgeRenderer.render(association);
         }
         if (association instanceof LineEdge) {
-          this.project.edgeRenderer.renderLineEdge(association, !drawMindMapPorts);
+          this.project.edgeRenderer.renderLineEdge(association);
         }
         if (association instanceof CubicCatmullRomSplineEdge) {
           this.project.edgeRenderer.renderCrEdge(association);
@@ -763,8 +762,8 @@ export class Renderer {
       } finally {
         ctx.restore();
       }
-      // 思维导图的选中端点应显示完整圆环，线身仍受节点文字的裁剪限制。
-      if (drawMindMapPorts) this.project.edgeRenderer.renderLineEdgePorts(association);
+      // 端点标记需要避开线身的文字裁剪，才能显示完整圆环。
+      if (showPorts) this.project.edgeRenderer.renderLineEdgePorts(association);
       this.renderedEdges++;
     }
   }

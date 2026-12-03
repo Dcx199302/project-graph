@@ -8,6 +8,25 @@ findWindow:
   useRegex: 使用正则表达式
   invalidRegex: 正则表达式无效
 
+outlinePanel:
+  title: 大纲
+  refresh: 刷新大纲
+  search: 搜索节点或分组
+  structures: "{{count}} 个结构"
+  nodes: "{{count}} 节点"
+  edges: "{{count}} 关联"
+  noMatches: 没有匹配的结构
+  empty: 画布上暂无节点
+  select: 选中结构
+  selectTitle: "选中 {{title}}"
+  types:
+    isolated: 孤立节点
+    path: 链
+    star: 星形
+    tree: 树
+    dag: DAG
+    cyclic: 含环图
+
 aiPanel:
   messages: 对话消息
   messageInput: 消息
@@ -25,6 +44,13 @@ aiPanel:
   selectedNodes: "{{count}} 个节点"
   selectedEdges: "{{count}} 条连线"
   generating: 生成中
+  canvasUpdating: 正在修改画布
+  canvasUpdatedLabel: 已修改画布
+  canvasChanges: 修改记录
+  canvasAdded: "新增 {{count}} 个对象"
+  canvasUpdated: "更新 {{count}} 个对象"
+  canvasRemoved: "删除 {{count}} 个对象"
+  locateCanvasChange: 定位
   newlineShortcut: Shift + Enter 换行
   stop: 停止
   send: 发送

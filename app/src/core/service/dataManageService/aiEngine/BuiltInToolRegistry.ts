@@ -1,9 +1,11 @@
 import type { Project } from "@/core/Project";
+import type { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import type { AIObjectReferenceErrorCode, AIObjectReferenceRegistry } from "./AIObjectReferenceRegistry";
 import z from "zod/v4";
 
 export type BuiltInToolExecutionContext = {
   abortSignal?: AbortSignal;
+  reportCanvasAddition?: (entity: Entity) => void;
 };
 
 export type BuiltInToolExecutor = (
@@ -65,6 +67,7 @@ export type BuiltInToolRuntimeHost = {
     context: BuiltInToolExecutionContext,
   ): AcquiredBuiltInToolCapabilities | Promise<AcquiredBuiltInToolCapabilities>;
   beforeExecutorInvoke?(): void | Promise<void>;
+  observeExecutor?(definition: BuiltInToolDefinition, execute: () => unknown): unknown;
 };
 
 export function createLiveProjectBuiltInToolRuntimeHost(
@@ -662,7 +665,9 @@ export async function executePreparedBuiltInTool(
   throwIfInvocationAborted(context.abortSignal);
   if (host.beforeExecutorInvoke) await host.beforeExecutorInvoke();
   throwIfInvocationAborted(context.abortSignal);
-  return executor(acquired.project, input, acquired.references as AIObjectReferenceRegistry, executionContext);
+  const execute = () =>
+    executor(acquired.project!, input, acquired.references as AIObjectReferenceRegistry, executionContext);
+  return host.observeExecutor ? host.observeExecutor(definition, execute) : execute();
 }
 
 export async function invokeBuiltInTool(

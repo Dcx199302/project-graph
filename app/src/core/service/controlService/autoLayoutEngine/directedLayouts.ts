@@ -1,6 +1,7 @@
 import { Vector } from "@graphif/data-structures";
 import { Rectangle, SymmetryCurve } from "@graphif/shapes";
 import { Direction } from "@/types/directions";
+import type { DiagramLayout } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 
 type Links = ReadonlyMap<string, ReadonlySet<string>>;
 type Rectangles = ReadonlyMap<string, Rectangle>;
@@ -203,7 +204,73 @@ export function layoutVerticalMindMap(
 export type FishboneRoute = "spine" | "rib" | "twig";
 export type MindMapSide = Direction.Left | Direction.Right;
 
-export function layoutBilateralMindMap(
+export type DiagramPlan = {
+  routes: Map<string, FishboneRoute>;
+  directions: Map<string, Direction>;
+  mindMapSides: Map<string, MindMapSide>;
+  parents: Map<string, string>;
+  roots: Set<string>;
+  horizontalRibs: ReadonlySet<string>;
+  sourceEdgeWidths: ReadonlyMap<string, number>;
+  preferredRoot?: string;
+  allowSpanningTree: boolean;
+};
+
+export function layoutManagedDiagram(
+  layout: DiagramLayout,
+  bounds: Rectangles,
+  incoming: Links,
+  outgoing: Links,
+  plan: DiagramPlan,
+): Map<string, Rectangle> | undefined {
+  const ids = [...bounds.keys()];
+  const roots = ids.filter((id) => !incoming.get(id)!.size);
+  const inferred = roots.length === 1 ? roots[0] : roots.length === 0 && plan.allowSpanningTree ? ids[0] : undefined;
+  const root = plan.preferredRoot !== undefined && bounds.has(plan.preferredRoot) ? plan.preferredRoot : inferred;
+  let treeIncoming = incoming;
+  let treeOutgoing = outgoing;
+  if (
+    root !== undefined &&
+    (plan.allowSpanningTree || root === plan.preferredRoot || ids.every((id) => incoming.get(id)!.size <= 1))
+  ) {
+    const parents = new Map(ids.map((id) => [id, new Set<string>()]));
+    const children = new Map(ids.map((id) => [id, new Set<string>()]));
+    const reached = new Set([root]);
+    for (const source of reached) {
+      for (const target of outgoing.get(source)!) {
+        if (reached.has(target)) continue;
+        reached.add(target);
+        children.get(source)!.add(target);
+        parents.get(target)!.add(source);
+      }
+    }
+    treeIncoming = parents;
+    treeOutgoing = children;
+    if (reached.size === ids.length) {
+      plan.roots.add(root);
+      for (const [target, parentIds] of parents) {
+        for (const parent of parentIds) plan.parents.set(target, parent);
+      }
+    }
+  }
+  if (layout === "bilateralMindMap") {
+    if (root === undefined || !plan.roots.has(root)) return;
+    return layoutBilateralMindMap(root, bounds, treeOutgoing, plan.mindMapSides);
+  }
+  return (
+    layoutFishboneTree(
+      bounds,
+      treeIncoming,
+      treeOutgoing,
+      plan.routes,
+      plan.directions,
+      plan.sourceEdgeWidths,
+      plan.horizontalRibs,
+    ) ?? layoutFishbone(bounds, incoming, outgoing)
+  );
+}
+
+function layoutBilateralMindMap(
   root: string,
   rectangles: Rectangles,
   children: Links,
@@ -279,7 +346,7 @@ export function fishboneAxisRectangle(rect: Rectangle, direction: Direction): Re
   );
 }
 
-export function layoutFishboneTree(
+function layoutFishboneTree(
   rectangles: Rectangles,
   incoming: Links,
   outgoing: Links,
@@ -493,7 +560,7 @@ function layoutRibs(
   return { placements, width: Math.max(0, x - columnGap) };
 }
 
-export function layoutFishbone(rectangles: Rectangles, incoming: Links, outgoing: Links): Map<string, Rectangle> {
+function layoutFishbone(rectangles: Rectangles, incoming: Links, outgoing: Links): Map<string, Rectangle> {
   const spine = getFishboneSpine(rectangles, incoming, outgoing);
   const children = new Map([...rectangles.keys()].map((id) => [id, [] as string[]]));
   const pending = [...spine];

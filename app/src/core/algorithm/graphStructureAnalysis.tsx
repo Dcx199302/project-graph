@@ -1,7 +1,6 @@
 import { ConnectableAssociation } from "@/core/stage/stageObject/abstract/Association";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
-import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
 
 export type GraphStructureType = "isolated" | "path" | "star" | "tree" | "dag" | "cyclic";
 
@@ -13,16 +12,8 @@ export interface GraphStructure {
   nodeCount: number;
   edgeCount: number;
   title: string;
+  titleEntity: ConnectableEntity;
 }
-
-export const GRAPH_STRUCTURE_TYPE_LABELS: Record<GraphStructureType, string> = {
-  isolated: "孤立节点",
-  path: "链",
-  star: "星形",
-  tree: "树",
-  dag: "DAG",
-  cyclic: "含环图",
-};
 
 /**
  * 从画布实体与可连接关联中提取连通结构，并判定每个结构的基础图论类型。
@@ -45,29 +36,12 @@ export function analyzeGraphStructures(
     uf.ensure(entity.uuid);
   }
 
-  const validAssociations: ConnectableAssociation[] = [];
+  const validAssociations: { association: ConnectableAssociation; member: string }[] = [];
   for (const association of associations) {
     const members = association.associationList.filter((item) => entityByUuid.has(item.uuid));
-    if (members.length < 2 && !(association instanceof Edge && members.length >= 1)) {
-      // 自环边仍参与结构
-      if (!(association instanceof Edge && association.source.uuid === association.target.uuid)) {
-        continue;
-      }
-    }
-    validAssociations.push(association);
-    if (association instanceof Edge) {
-      uf.union(association.source.uuid, association.target.uuid);
-    } else if (association instanceof MultiTargetUndirectedEdge) {
-      const list = association.associationList.filter((item) => entityByUuid.has(item.uuid));
-      for (let i = 1; i < list.length; i++) {
-        uf.union(list[0].uuid, list[i].uuid);
-      }
-    } else if (association.associationList.length >= 2) {
-      const list = association.associationList.filter((item) => entityByUuid.has(item.uuid));
-      for (let i = 1; i < list.length; i++) {
-        uf.union(list[0].uuid, list[i].uuid);
-      }
-    }
+    if (members.length < 2) continue;
+    validAssociations.push({ association, member: members[0].uuid });
+    for (const member of members.slice(1)) uf.union(members[0].uuid, member.uuid);
   }
 
   const componentNodeUuids = new Map<string, string[]>();
@@ -80,30 +54,33 @@ export function analyzeGraphStructures(
       componentNodeUuids.set(root, [entity.uuid]);
     }
   }
+  const componentAssociations = new Map<string, ConnectableAssociation[]>();
+  for (const { association, member } of validAssociations) {
+    const root = uf.find(member);
+    const list = componentAssociations.get(root);
+    if (list) list.push(association);
+    else componentAssociations.set(root, [association]);
+  }
 
   const structures: GraphStructure[] = [];
-  for (const uuids of componentNodeUuids.values()) {
+  for (const [root, uuids] of componentNodeUuids) {
     const nodeSet = new Set(uuids);
     const nodes = uuids.map((uuid) => entityByUuid.get(uuid)!);
-    const componentAssociations = validAssociations.filter((association) => {
-      if (association instanceof Edge) {
-        return nodeSet.has(association.source.uuid) && nodeSet.has(association.target.uuid);
-      }
-      return association.associationList.some((item) => nodeSet.has(item.uuid));
-    });
+    const associations = componentAssociations.get(root) ?? [];
 
-    const type = classifyComponent(nodes, componentAssociations, nodeSet);
-    const titleEntity = pickTitleEntity(nodes, componentAssociations, nodeSet, type);
+    const type = classifyComponent(nodes, associations, nodeSet);
+    const titleEntity = pickTitleEntity(nodes, associations, nodeSet, type);
     const title = getTitle(titleEntity).trim() || titleEntity.uuid.slice(0, 8);
     const sortedUuids = [...uuids].sort();
     structures.push({
       id: sortedUuids.join(","),
       type,
       nodes,
-      associations: componentAssociations,
+      associations,
       nodeCount: nodes.length,
-      edgeCount: componentAssociations.length,
-      title: title.length > 40 ? title.slice(0, 40) + "…" : title,
+      edgeCount: associations.length,
+      title,
+      titleEntity,
     });
   }
 
@@ -322,8 +299,7 @@ function isDirectedAcyclic(
   }
 
   let count = 0;
-  while (queue.length > 0) {
-    const current = queue.shift()!;
+  for (const current of queue) {
     count++;
     for (const child of children.get(current) ?? []) {
       const next = (inDegree.get(child) ?? 0) - 1;

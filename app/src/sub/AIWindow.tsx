@@ -26,6 +26,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Project } from "@/core/Project";
+import type { AICanvasActivity } from "@/core/service/dataManageService/aiEngine/AICanvasActivity";
 import {
   AIChatSessionStore,
   type AIChatSessionProjectState,
@@ -74,7 +75,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Streamdown } from "streamdown";
@@ -779,6 +780,7 @@ function AIChatPanel({
       </div>
 
       <div className="border-border/70 bg-card shrink-0 border-t px-4 pt-3 pb-3">
+        <CanvasActivity project={project} activity={conversation.canvasActivity} />
         <div className="border-input bg-background focus-within:border-ring rounded-xl border shadow-xs">
           <Textarea
             ref={inputRef}
@@ -884,6 +886,70 @@ function AIChatPanel({
         )}
       </div>
     </div>
+  );
+}
+
+export function CanvasActivity({
+  project,
+  activity,
+}: {
+  project: Project;
+  activity: Pick<AICanvasActivity, "subscribe" | "getSnapshot">;
+}) {
+  const { t } = useTranslation("aiPanel");
+  const { changes, pending } = useSyncExternalStore(activity.subscribe, activity.getSnapshot);
+  if (!pending && !changes.length) return null;
+
+  const summarize = ({ added, updated, removed }: (typeof changes)[number]) =>
+    [
+      added && t("canvasAdded", { count: added }),
+      updated && t("canvasUpdated", { count: updated }),
+      removed && t("canvasRemoved", { count: removed }),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const latest = changes.at(-1);
+  return (
+    <Collapsible className="group/canvas-activity bg-muted/60 mb-2 rounded-lg px-2.5 py-1.5 text-xs">
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-1.5" role="status">
+          <Sparkles className={cn("size-3.5 shrink-0", pending > 0 && "motion-safe:animate-pulse")} />
+          <span>{pending ? t("canvasUpdating") : t("canvasUpdatedLabel")}</span>
+        </span>
+        {latest && (
+          <CollapsibleTrigger asChild>
+            <Button variant="ghost" size="sm" className="h-7 shrink-0 px-2">
+              {t("canvasChanges")}
+            </Button>
+          </CollapsibleTrigger>
+        )}
+      </div>
+      {latest && (
+        <p className="text-muted-foreground py-1 group-data-[state=open]/canvas-activity:hidden">{summarize(latest)}</p>
+      )}
+      <CollapsibleContent className="border-border mt-1 max-h-36 overflow-y-auto border-t py-1">
+        <ol className="grid gap-1">
+          {changes.map((change, index) => (
+            <li className="flex min-h-7 items-center justify-between gap-2" key={index}>
+              <span>{summarize(change)}</span>
+              {change.bounds && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2"
+                  onClick={() => {
+                    project.controller.resetCountdownTimer();
+                    project.camera.resetByRectangle(change.bounds!);
+                  }}
+                >
+                  {t("locateCanvasChange")}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ol>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

@@ -102,7 +102,8 @@ describe.each(["memoryEfficient", "timeEfficient"])("HistoryManager (%s)", (mode
       history.recordStep();
     });
     expect(history.canRedo).toBe(true);
-    expect(project.emit).toHaveBeenCalledOnce();
+    expect(project.emit.mock.calls).toEqual([["stage-commit"], ["stage-restored"]]);
+    expect(history.commitRevision).toBe(1);
 
     project.stage[0].text = "replacement edit";
     history.recordStep();
@@ -110,6 +111,7 @@ describe.each(["memoryEfficient", "timeEfficient"])("HistoryManager (%s)", (mode
     history.undo();
     history.redo();
     expect(project.stage).toEqual([{ text: "replacement edit" }]);
+    expect(history.commitRevision).toBe(2);
   });
 
   it("undoes only to the state preceding the oldest retained step", () => {

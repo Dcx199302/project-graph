@@ -2,6 +2,7 @@ import { Project, service } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import { AIChatSessionStore } from "@/core/service/dataManageService/aiEngine/AIChatSessionStore";
 import { composeAgentSystemPrompt, mergeAgentToolSets } from "@/core/service/dataManageService/aiEngine/AIAgentRuntime";
+import { AICanvasActivity } from "@/core/service/dataManageService/aiEngine/AICanvasActivity";
 import {
   createSessionMemoryCompactionPlan,
   formatSessionMemoryTranscript,
@@ -86,19 +87,25 @@ export class AIEngine {
     references = this.getProjectReferences(project),
     getContextWindowTokenLimit: () => number | undefined = () => undefined,
   ) {
+    const canvasActivity = new AICanvasActivity(project);
     const transport = new DefaultChatTransport({
       api: "/api/project-graph-ai-chat",
-      fetch: this.createChatFetch(project, references),
+      fetch: this.createChatFetch(project, references, canvasActivity),
       body: () => {
         const contextWindowTokenLimit = getContextWindowTokenLimit();
         return contextWindowTokenLimit && contextWindowTokenLimit > 0 ? { contextWindowTokenLimit } : {};
       },
     });
-    return { references, transport };
+    return { references, transport, canvasActivity };
   }
 
-  createChatFetch(project: Project, references: AIObjectReferenceRegistry): typeof fetch {
+  createChatFetch(
+    project: Project,
+    references: AIObjectReferenceRegistry,
+    canvasActivity?: AICanvasActivity,
+  ): typeof fetch {
     return async (_url, options) => {
+      canvasActivity?.reset();
       const body = await this.readRequestBody(options?.body);
       const messages = Array.isArray(body.messages) ? (body.messages as UIMessage<AIMessageMetadata>[]) : [];
       const sessionId = typeof body.id === "string" && body.id.length > 0 ? body.id : undefined;
@@ -239,7 +246,7 @@ export class AIEngine {
 
       try {
         const tools = mergeAgentToolSets(
-          createBuiltInToolAgentTools(project, references),
+          createBuiltInToolAgentTools(project, references, canvasActivity),
           mcpRuntime.tools,
           skillTools,
         );

@@ -2,6 +2,25 @@ findWindow:
   useRegex: Gunakan ekspresi reguler
   invalidRegex: Ekspresi reguler tidak valid
 
+outlinePanel:
+  title: Kerangka
+  refresh: Muat ulang kerangka
+  search: Cari simpul atau grup
+  structures: "{{count}} struktur"
+  nodes: "{{count}} simpul"
+  edges: "{{count}} koneksi"
+  noMatches: Tidak ada struktur yang cocok
+  empty: Belum ada simpul di kanvas
+  select: Pilih struktur
+  selectTitle: "Pilih {{title}}"
+  types:
+    isolated: Simpul terisolasi
+    path: Rantai
+    star: Bintang
+    tree: Pohon
+    dag: DAG
+    cyclic: Graf bersiklus
+
 aiPanel:
   messages: Pesan percakapan
   messageInput: Pesan
@@ -19,6 +38,13 @@ aiPanel:
   selectedNodes: "{{count}} simpul"
   selectedEdges: "{{count}} koneksi"
   generating: Sedang membuat balasan
+  canvasUpdating: Sedang mengubah kanvas
+  canvasUpdatedLabel: Kanvas diubah
+  canvasChanges: Riwayat perubahan
+  canvasAdded: "{{count}} objek ditambahkan"
+  canvasUpdated: "{{count}} objek diperbarui"
+  canvasRemoved: "{{count}} objek dihapus"
+  locateCanvasChange: Lihat lokasi
   newlineShortcut: Shift + Enter untuk baris baru
   stop: Hentikan
   send: Kirim

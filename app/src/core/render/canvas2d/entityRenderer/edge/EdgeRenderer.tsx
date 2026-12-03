@@ -53,7 +53,7 @@ export class EdgeRenderer {
     }
   }
 
-  renderLineEdge(edge: LineEdge, drawPorts = true) {
+  renderLineEdge(edge: LineEdge) {
     if (edge.isHiddenBySectionCollapse) {
       return;
     }
@@ -78,7 +78,6 @@ export class EdgeRenderer {
 
     // 选中的高亮效果
     if (!edge.isSelected) return;
-    if (drawPorts) this.renderLineEdgePorts(edge);
     if (!layoutLines && this.currentRenderer instanceof StraightEdgeRenderer) {
       const [sourceLocation, targetLocation] = this.getLineEdgePortLocations(edge);
       this.project.curveRenderer.renderDashedLine(
@@ -95,10 +94,10 @@ export class EdgeRenderer {
     for (const point of this.getLineEdgePortLocations(this.getEdgeView(edge))) {
       this.project.shapeRenderer.renderCircle(
         this.project.renderer.transformWorld2View(point),
-        10 * this.project.camera.currentScale,
+        4,
         Color.Transparent,
         this.project.stageStyleManager.currentStyle.CollideBoxSelected,
-        2 * this.project.camera.currentScale,
+        1.5,
       );
     }
   }

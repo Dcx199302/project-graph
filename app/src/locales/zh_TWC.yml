@@ -2,6 +2,25 @@ findWindow:
   useRegex: 使用正規表示式
   invalidRegex: 正規表示式無效
 
+outlinePanel:
+  title: 大綱
+  refresh: 重新整理大綱
+  search: 搜尋節點或群組
+  structures: "{{count}} 個結構"
+  nodes: "{{count}} 個節點"
+  edges: "{{count}} 條連線"
+  noMatches: 找不到符合的結構
+  empty: 畫布上還沒有節點
+  select: 選取結構
+  selectTitle: "選取 {{title}}"
+  types:
+    isolated: 孤立節點
+    path: 鏈
+    star: 星形
+    tree: 樹
+    dag: DAG
+    cyclic: 含環圖
+
 aiPanel:
   messages: 對話訊息
   messageInput: 訊息
@@ -19,6 +38,13 @@ aiPanel:
   selectedNodes: "{{count}} 個節點"
   selectedEdges: "{{count}} 條連線"
   generating: 產生中
+  canvasUpdating: 正在修改畫布
+  canvasUpdatedLabel: 已修改畫布
+  canvasChanges: 修改紀錄
+  canvasAdded: "新增 {{count}} 個物件"
+  canvasUpdated: "更新 {{count}} 個物件"
+  canvasRemoved: "刪除 {{count}} 個物件"
+  locateCanvasChange: 定位
   newlineShortcut: Shift + Enter 換行
   stop: 停止
   send: 傳送

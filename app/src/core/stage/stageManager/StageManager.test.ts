@@ -714,6 +714,91 @@ it("reflows fishbone edits in one undo step and frees a disconnected subtree", (
   expect(find(child.uuid).rectangle.location).toEqual(childBefore);
 });
 
+it.each([Direction.Right, Direction.Down])("preserves alternating sides while reordering the %s fishbone", (axis) => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  const root = new TextNode(project, { text: "Root" });
+  const first = new TextNode(project, { text: "First" });
+  const accessory = new TextNode(project, { text: "Accessory" });
+  const second = new TextNode(project, { text: "Second" });
+  const third = new TextNode(project, { text: "Third" });
+  const fourth = new TextNode(project, { text: "Fourth" });
+  const group = new Section(project, { children: [first, accessory] });
+  const port = axis === Direction.Right ? new Vector(0.99, 0.5) : new Vector(0.5, 0.99);
+  const edges = [first, second, third, fourth].map(
+    (target) => new LineEdge(project, { associationList: [root, target], sourceRectangleRate: port }),
+  );
+  project.stage.push(root, group, first, accessory, second, third, fourth, ...edges);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  expect(project.autoLayout.applyFishbone([root, first, second, third, fourth], root)).toBe(true);
+  const rootLocation = root.rectangle.location;
+  const relativeLocation = first.rectangle.location.subtract(group.rectangle.location);
+  const mover = new EntityMoveManager(project);
+  group.isSelected = true;
+  mover.dragSelectedEntities(third.rectangle.center.subtract(group.rectangle.center), false);
+  mover.finishDragging(() => {});
+  project.historyManager.recordStep();
+
+  const side = axis === Direction.Right ? "y" : "x";
+  const spine = root.rectangle.center[side];
+  expect(group.rectangle.center[side]).toBeLessThan(spine);
+  expect(third.rectangle.center[side]).toBeLessThan(spine);
+  expect(second.rectangle.center[side]).toBeGreaterThan(spine);
+  expect(fourth.rectangle.center[side]).toBeGreaterThan(spine);
+  expect(edges.map((edge) => edge.fishboneOrder)).toEqual([2, 1, 0, 3]);
+
+  mover.dragSelectedEntities(fourth.rectangle.center.subtract(group.rectangle.center), false);
+  mover.finishDragging(() => {});
+  project.historyManager.recordStep();
+  expect(group.rectangle.center[side]).toBeGreaterThan(spine);
+  expect(fourth.rectangle.center[side]).toBeLessThan(spine);
+  expect(second.rectangle.center[side]).toBeGreaterThan(spine);
+  expect(third.rectangle.center[side]).toBeLessThan(spine);
+  expect(edges.map((edge) => edge.fishboneOrder)).toEqual([3, 1, 0, 2]);
+  expect(first.rectangle.location.subtract(group.rectangle.location)).toEqual(relativeLocation);
+  expect(root.rectangle.location).toEqual(rootLocation);
+
+  project.historyManager.undo();
+  expect(project.stageManager.getLineEdges().map((edge) => edge.fishboneOrder)).toEqual([2, 1, 0, 3]);
+  project.historyManager.undo();
+  expect(project.stageManager.getLineEdges().every((edge) => edge.fishboneOrder === undefined)).toBe(true);
+  project.historyManager.redo();
+  project.historyManager.redo();
+  expect(project.stageManager.getLineEdges().map((edge) => edge.fishboneOrder)).toEqual([3, 1, 0, 2]);
+});
+
+it("reorders siblings within a fishbone branch toward or away from the spine", () => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  const [root, branch, first, second] = ["Root", "Branch", "First", "Second"].map(
+    (text) => new TextNode(project, { text }),
+  );
+  const edges = [lineEdge([root, branch]), lineEdge([branch, first]), lineEdge([branch, second])];
+  project.stage.push(root, branch, first, second, ...edges);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  expect(project.autoLayout.applyFishbone([root, branch, first, second], root)).toBe(true);
+  const mover = new EntityMoveManager(project);
+  second.isSelected = true;
+  mover.dragSelectedEntities(first.rectangle.center.subtract(second.rectangle.center), false);
+  mover.finishDragging(() => {});
+  project.historyManager.recordStep();
+  expect(first.rectangle.center.y).toBeLessThan(second.rectangle.center.y);
+  expect(edges.map((edge) => edge.fishboneOrder)).toEqual([undefined, 1, 0]);
+  expect(edges[2].source).toBe(branch);
+
+  const location = second.rectangle.location;
+  mover.dragSelectedEntities(new Vector(200, 0), false);
+  mover.finishDragging(() => {});
+  expect(second.rectangle.location).toEqual(location);
+  expect(edges[2].fishboneOrder).toBe(0);
+
+  root.increaseFontSize();
+  project.historyManager.recordStep();
+  expect(first.rectangle.center.y).toBeLessThan(second.rectangle.center.y);
+});
+
 it("moves the whole fishbone when an external node hits one of its branches", () => {
   const project = createProjectWithHistory();
   project.autoLayout = new AutoLayout(project);

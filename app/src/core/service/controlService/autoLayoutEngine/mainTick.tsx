@@ -13,6 +13,7 @@ import { Rectangle } from "@graphif/shapes";
 import { toast } from "sonner";
 import {
   approachesMindMapLeafVertically,
+  fishboneAxisPoint,
   getMindMapSiblingRows,
   layoutFishbone,
   layoutFishboneTree,
@@ -46,6 +47,7 @@ type FishbonePlan = {
 };
 type FishboneSnapshot = {
   bounds: Map<ConnectableEntity, Rectangle>;
+  itemBounds: Map<ConnectableEntity, Rectangle>;
   edges: Map<Edge, { source: ConnectableEntity; target: ConnectableEntity; port: Vector; fixed: boolean }>;
 };
 
@@ -127,7 +129,7 @@ export class AutoLayout {
       else outgoing.set(edge.source, [edge]);
     }
     const owners = new Map(roots.map((root) => [root, root]));
-    for (const root of roots) diagrams.set(root, { bounds: new Map(), edges: new Map() });
+    for (const root of roots) diagrams.set(root, { bounds: new Map(), itemBounds: new Map(), edges: new Map() });
     for (const [node, root] of owners) {
       const { bounds, edges } = diagrams.get(root)!;
       bounds.set(node, node.collisionBox.getRectangle());
@@ -141,6 +143,13 @@ export class AutoLayout {
           port: edge.sourceRectangleRate.clone(),
           fixed: edge instanceof LineEdge && edge.fixedEndpoints === true,
         });
+      }
+    }
+    for (const { bounds, itemBounds } of diagrams.values()) {
+      const scope = getLayoutScope([...bounds.keys()]);
+      for (const node of bounds.keys()) {
+        const item = getLayoutItem(node, scope);
+        if (item && !itemBounds.has(item)) itemBounds.set(item, bounds.get(item) ?? item.collisionBox.getRectangle());
       }
     }
     return diagrams;
@@ -212,13 +221,14 @@ export class AutoLayout {
     }
     for (const edge of this.project.stageManager?.getEdges?.() ?? []) {
       if (routed.has(edge)) continue;
-      if (edge instanceof LineEdge && edge.fishboneRoute) {
+      let wasRouted = formerlyRouted.has(edge);
+      if (edge instanceof LineEdge) {
+        wasRouted ||= edge.fishboneRoute !== undefined || edge.fishboneDirection !== undefined;
+        edge.fishboneOrder = undefined;
         edge.fishboneRoute = undefined;
         edge.fishboneDirection = undefined;
-        if (edge.graphLayout === "fishbone") edge.graphLayout = undefined;
-      } else if (formerlyRouted.has(edge) && edge.graphLayout === "fishbone") {
-        edge.graphLayout = undefined;
       }
+      if (wasRouted && edge.graphLayout === "fishbone") edge.graphLayout = undefined;
     }
     const camera = this.project.camera;
     if (camera && viewportDelta && !viewportDelta.isZero()) {
@@ -230,6 +240,104 @@ export class AutoLayout {
 
   public isInFishboneDiagram(node: ConnectableEntity): boolean {
     return [...this.fishboneSnapshots.values()].some(({ bounds }) => bounds.has(node));
+  }
+
+  public reorderFishboneOnDrop(node: Entity): boolean {
+    if (!(node instanceof ConnectableEntity) || !this.fishboneSnapshots.size) return false;
+    for (const [root, diagram] of this.getFishboneDiagrams()) {
+      const members = [...diagram.bounds.keys()];
+      const scope = getLayoutScope(members);
+      if (getLayoutItem(node, scope) !== node) continue;
+      const edges = [...diagram.edges.keys()].filter((edge) => edge instanceof LineEdge);
+      const layoutRoot = getLayoutItem(root, scope);
+      const directionOf = (edge: LineEdge) => {
+        if (edge.fishboneDirection !== undefined) return edge.fishboneDirection;
+        if (edge.fishboneRoute) return Direction.Right;
+        if (edge.graphLayout !== "fishbone" || getLayoutItem(edge.source, scope) !== layoutRoot) return;
+        const port = Edge.getNormalVectorByRate(edge.sourceRectangleRate);
+        return (port && getLayoutDirection(port.x, port.y)) ?? Direction.Right;
+      };
+      const parentEdge = edges.find((edge) => {
+        const source = getLayoutItem(edge.source, scope);
+        return (
+          source && source !== node && directionOf(edge) !== undefined && getLayoutItem(edge.target, scope) === node
+        );
+      });
+      if (!parentEdge) continue;
+      const parent = getLayoutItem(parentEdge.source, scope)!;
+      const direction = directionOf(parentEdge)!;
+      const byTarget = new Map<ConnectableEntity, LineEdge>();
+      for (const edge of edges) {
+        if (directionOf(edge) !== direction || getLayoutItem(edge.source, scope) !== parent) continue;
+        const target = getLayoutItem(edge.target, scope);
+        if (
+          target &&
+          target !== parent &&
+          !target.isHiddenBySectionCollapse &&
+          !target.nearestLockedAncestorSection &&
+          !(target instanceof Section && target.locked) &&
+          !byTarget.has(target)
+        ) {
+          byTarget.set(target, edge);
+        }
+      }
+      if (!byTarget.has(node) || byTarget.size < 2) return false;
+
+      const orderOf = (edge: LineEdge) => edge.fishboneOrder ?? Infinity;
+      const siblings = [...byTarget].sort(([, a], [, b]) => orderOf(a) - orderOf(b)).map(([target]) => target);
+      const previous = this.fishboneSnapshots.get(root);
+      const alongSpine = parent === layoutRoot || [...byTarget.values()].some((edge) => edge.fishboneRoute === "spine");
+      const center = (rect: Rectangle) => fishboneAxisPoint(rect.center, direction);
+      const position = (target: ConnectableEntity) =>
+        center(previous?.itemBounds.get(target) ?? diagram.itemBounds.get(target)!);
+      const drop = center(diagram.itemBounds.get(node)!);
+      const oldIndex = siblings.indexOf(node);
+      const spineY = position(parent).y;
+      const oldSide = Math.sign(position(node).y - spineY);
+      const dropSide = Math.sign(drop.y - spineY);
+      const reordered = [...siblings];
+      if (alongSpine && dropSide && dropSide !== oldSide) {
+        // 跨主干时交换对侧最近的分支，避免两者之间的其他分支跟着翻边。
+        let closest = Infinity;
+        let swapIndex = oldIndex;
+        for (const [index, target] of siblings.entries()) {
+          const point = position(target);
+          if (Math.sign(point.y - spineY) !== dropSide) continue;
+          const distance = Math.abs(point.x - drop.x);
+          if (distance < closest) {
+            closest = distance;
+            swapIndex = index;
+          }
+        }
+        reordered[oldIndex] = siblings[swapIndex];
+        reordered[swapIndex] = node;
+      } else {
+        const slots = siblings.flatMap((target, index) =>
+          !alongSpine || Math.sign(position(target).y - spineY) === oldSide ? [index] : [],
+        );
+        const axis = alongSpine ? "x" : "y";
+        // 次级分支从主干往外排列，另一侧的坐标顺序相反。
+        const sign = alongSpine || position(siblings[0]).y <= position(siblings.at(-1)!).y ? 1 : -1;
+        const origin = sign * position(node)[axis];
+        const destination = sign * drop[axis];
+        const peers = slots.map((index) => siblings[index]).filter((target) => target !== node);
+        const index = peers.filter((target) => {
+          const coordinate = sign * position(target)[axis];
+          return coordinate < destination || (coordinate === destination && destination > origin);
+        }).length;
+        peers.splice(index, 0, node);
+        slots.forEach((slot, index) => (reordered[slot] = peers[index]));
+      }
+      if (reordered.some((target, index) => target !== siblings[index])) {
+        reordered.forEach((target, index) => {
+          byTarget.get(target)!.fishboneOrder = index;
+        });
+      }
+      this.applyGraphLayout(members, "fishbone", [...diagram.edges.keys()], false, 0, undefined, { root });
+      this.resetDiagramTracking();
+      return true;
+    }
+    return false;
   }
 
   public handleDiagramCollision(
@@ -1049,6 +1157,7 @@ export class AutoLayout {
     const fishboneDirections = new Map<string, Direction>();
     const horizontalRibs = new Set<string>();
     const sourceEdgeWidths = new Map<string, number>();
+    const fishboneOrders = new Map<string, Map<string, number>>();
     for (const edge of edges) {
       const source = getItem(edge.source)!;
       const target = getItem(edge.target)!;
@@ -1068,6 +1177,11 @@ export class AutoLayout {
       if (layout === "fishbone") {
         if (edge instanceof LineEdge) {
           sourceEdgeWidths.set(from, Math.max(sourceEdgeWidths.get(from) ?? 2, edge.edgeWidth));
+          if (edge.fishboneOrder !== undefined) {
+            if (!fishboneOrders.has(from)) fishboneOrders.set(from, new Map());
+            const orders = fishboneOrders.get(from)!;
+            if (!orders.has(to)) orders.set(to, edge.fishboneOrder);
+          }
         }
         const saved = edge instanceof LineEdge ? edge.fishboneDirection : undefined;
         const port = Edge.getNormalVectorByRate(edge.sourceRectangleRate);
@@ -1092,6 +1206,13 @@ export class AutoLayout {
       toNeighbors.set(from, toNeighbors.get(from) ?? (toDirection && getLayoutDirection(toDirection.x, toDirection.y)));
       outgoing.get(from)!.add(to);
       incoming.get(to)!.add(from);
+    }
+    for (const [source, orders] of fishboneOrders) {
+      const children = outgoing.get(source)!;
+      outgoing.set(
+        source,
+        new Set([...children].sort((a, b) => (orders.get(a) ?? Infinity) - (orders.get(b) ?? Infinity))),
+      );
     }
     const fanParents = new Map<string, MindMapBranch>();
     const fishboneRoutes = new Map<string, FishboneRoute>();
@@ -1154,11 +1275,10 @@ export class AutoLayout {
       const direct = new Set(directEdges);
       for (const edge of edges) {
         if (!(edge instanceof LineEdge)) continue;
-        const route =
-          direct.has(edge) && fishboneParents.get(edge.target.uuid) === edge.source.uuid
-            ? fishboneRoutes.get(edge.target.uuid)
-            : undefined;
-        const direction = route ? fishboneDirections.get(edge.target.uuid) : undefined;
+        const target = getItem(edge.target)!.uuid;
+        const parent = fishboneParents.get(target) === getItem(edge.source)!.uuid;
+        const route = parent && direct.has(edge) ? fishboneRoutes.get(target) : undefined;
+        const direction = parent ? fishboneDirections.get(target) : undefined;
         if (edge.fishboneRoute === route && edge.fishboneDirection === direction) continue;
         edge.fishboneRoute = route;
         edge.fishboneDirection = direction;

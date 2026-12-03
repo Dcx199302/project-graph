@@ -46,6 +46,13 @@ export class EntityMoveManager {
   finishDragging(snap: () => void) {
     const { moved, entities, sections, sectionBounds } = this.dragCollisions;
     try {
+      const selected = this.project.stageManager.getSelectedEntities?.() ?? [];
+      if (
+        selected.length === 1 &&
+        moved.has(selected[0]) &&
+        this.project.autoLayout?.reorderFishboneOnDrop?.(selected[0])
+      )
+        return;
       this.deferDragCollisions(snap);
       for (const entity of moved) {
         if (entity instanceof Section) entity.children.forEach((child) => moved.add(child));

@@ -40,6 +40,8 @@ export class LineEdge extends Edge {
   public fishboneRoute?: FishboneRoute;
   @serializable
   public fishboneDirection?: Direction;
+  @serializable
+  public fishboneOrder?: number;
   public hasParallelLineEdge = false;
 
   get collisionBox(): CollisionBox {
@@ -160,6 +162,7 @@ export class LineEdge extends Edge {
       fishboneLayout = undefined as boolean | undefined,
       fishboneRoute = undefined as FishboneRoute | undefined,
       fishboneDirection = undefined as Direction | undefined,
+      fishboneOrder = undefined as number | undefined,
     },
     /** true表示解析状态，false表示解析完毕 */
     public unknown = false,
@@ -177,6 +180,7 @@ export class LineEdge extends Edge {
     this.graphLayout = graphLayout ?? (fishboneLayout === true ? "fishbone" : undefined);
     this.fishboneRoute = fishboneRoute;
     this.fishboneDirection = fishboneDirection;
+    this.fishboneOrder = fishboneOrder;
 
     this.adjustSizeByText();
   }

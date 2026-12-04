@@ -1,15 +1,17 @@
 import type { Project } from "@/core/Project";
 import type { AIObjectReferenceRegistry } from "@/core/service/dataManageService/aiEngine/AIObjectReferenceRegistry";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
-import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
+import { ConnectableEntity, type DiagramLayout } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import type { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
+import { DetailsManager } from "@/core/stage/stageObject/tools/entityDetailsManager";
 import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
+import { isEqual } from "lodash";
 import type { BuiltInToolExecutor, NodeLayoutMode } from "./BuiltInToolRegistry";
 import { findFirstImageInChildren } from "./imageNodeFinder";
 import type { ImageOrientation, OpenverseImageCandidate } from "./OpenverseImageSearch";
@@ -88,6 +90,12 @@ function createOpenverseImageDetails(candidate: OpenverseImageCandidate, markdow
 
 function getViewportCenteredLocation(project: Project, size: Vector): Vector {
   return project.renderer.getCoverWorldRectangle().center.subtract(size.clone().multiply(0.5));
+}
+
+function isUnavailableNode(node: Entity): boolean {
+  return (
+    !!node.nearestLockedAncestorSection || node.isHiddenBySectionCollapse || (node instanceof Section && node.locked)
+  );
 }
 
 function resolveEntityRefs(refs: string[], references: AIObjectReferenceRegistry): Entity[] {
@@ -323,55 +331,92 @@ addExecutor("auto_layout_dag", () => (project, { refs }, references) => {
   const result = project.autoLayout.autoLayoutDAG(entities);
   return { success: true, ...result };
 });
-addExecutor("layout_nodes", () => (project, { refs, mode }: { refs: string[]; mode: NodeLayoutMode }, references) => {
-  if (new Set(refs).size !== refs.length) {
-    return { success: false, error: { code: "duplicate_refs", message: "refs 不能包含重复节点引用" } };
-  }
+const diagramByMode: Partial<Record<NodeLayoutMode, DiagramLayout>> = {
+  fishbone: "fishbone",
+  bilateral_mind_map: "bilateralMindMap",
+  organization_chart: "organizationChart",
+  logic_chart_right: "logicChartRight",
+  logic_chart_left: "logicChartLeft",
+};
 
-  const nodes: Entity[] = [];
-  for (const ref of refs) {
-    const node = references.resolve(ref, "node");
-    if (!(node instanceof Entity)) {
-      return {
-        success: false,
-        error: { code: "unsupported_node_type", ref, message: "布局只支持画布节点" },
-      };
-    }
-    if (
-      node.nearestLockedAncestorSection ||
-      node.isHiddenBySectionCollapse ||
-      (node instanceof Section && node.locked)
-    ) {
-      return {
-        success: false,
-        error: { code: "unavailable_node", ref, message: "节点已锁定，或位于锁定或折叠的分组内" },
-      };
-    }
-    nodes.push(node);
-  }
+addExecutor(
+  "layout_nodes",
+  () =>
+    async (project, { refs, mode }: { refs: string[]; mode: NodeLayoutMode }, references) => {
+      const diagram = diagramByMode[mode];
+      const usesTreeScope = !!diagram || mode === "weighted_tree" || mode === "tidy_tree";
+      if (refs.length < 2 && !usesTreeScope) {
+        return { success: false, error: { code: "too_few_refs", message: "此布局至少需要两个节点引用" } };
+      }
+      if (new Set(refs).size !== refs.length) {
+        return { success: false, error: { code: "duplicate_refs", message: "refs 不能包含重复节点引用" } };
+      }
 
-  const locations = nodes.map((node) => node.collisionBox.getRectangle().location.clone());
-  const isGrid = mode === "grid_horizontal" || mode === "grid_vertical";
-  if (isGrid) {
-    project.layoutManager.layoutToSquare(nodes, mode === "grid_horizontal" ? "horizontal" : "vertical");
-  } else {
-    const connectableNodes = nodes.filter((node): node is ConnectableEntity => node instanceof ConnectableEntity);
-    if (connectableNodes.length !== nodes.length) {
-      return { success: false, error: { code: "unsupported_node_type", message: "该布局只支持可连接节点和分组" } };
-    }
-    if (mode === "mind_map") {
-      project.autoLayout.formatMindMap(connectableNodes);
-    } else if (mode === "rectangle") {
-      project.layoutManager.arrangeRectangle(connectableNodes);
-    } else {
-      project.layoutManager.adjustNodeSpacing(connectableNodes, mode === "increase_spacing");
-    }
-  }
-  const movedCount = nodes.filter(
-    (node, index) => !node.collisionBox.getRectangle().location.equals(locations[index]),
-  ).length;
-  return { success: true, mode, movedCount };
-});
+      const nodes: Entity[] = [];
+      for (const ref of refs) {
+        const node = references.resolve(ref, "node");
+        if (!(node instanceof Entity)) {
+          return {
+            success: false,
+            error: { code: "unsupported_node_type", ref, message: "布局只支持画布节点" },
+          };
+        }
+        if (isUnavailableNode(node)) {
+          return {
+            success: false,
+            error: { code: "unavailable_node", ref, message: "节点已锁定，或位于锁定或折叠的分组内" },
+          };
+        }
+        nodes.push(node);
+      }
+
+      const trackNodes = usesTreeScope ? project.stageManager.getEntities() : nodes;
+      const locations = trackNodes.map((node) => node.collisionBox.getRectangle().location.clone());
+      const isGrid = mode === "grid_horizontal" || mode === "grid_vertical";
+      let applied = true;
+      if (isGrid) {
+        project.layoutManager.layoutToSquare(nodes, mode === "grid_horizontal" ? "horizontal" : "vertical");
+      } else {
+        const connectableNodes = nodes.filter((node): node is ConnectableEntity => node instanceof ConnectableEntity);
+        if (connectableNodes.length !== nodes.length) {
+          return { success: false, error: { code: "unsupported_node_type", message: "该布局只支持可连接节点和分组" } };
+        }
+        if (diagram) {
+          applied = project.layoutManager.layoutDiagram(diagram, connectableNodes);
+        } else if (mode === "weighted_tree") {
+          applied = project.layoutManager.layoutWeightedTree(connectableNodes);
+        } else if (mode === "tidy_tree") {
+          const error = await project.layoutManager.layoutTidyTree(connectableNodes);
+          if (error === "changed") {
+            return {
+              success: false,
+              error: { code: "layout_changed", message: "计算期间画布结构发生变化，请重新读取节点后再试" },
+            };
+          }
+          applied = error !== "notTree";
+        } else if (mode === "mind_map") {
+          applied = project.autoLayout.formatMindMap(connectableNodes);
+        } else if (mode === "rectangle") {
+          project.layoutManager.arrangeRectangle(connectableNodes);
+        } else {
+          project.layoutManager.adjustNodeSpacing(connectableNodes, mode === "increase_spacing");
+        }
+      }
+      if (applied === false) {
+        return {
+          success: false,
+          error: {
+            code: "layout_not_applicable",
+            message: "指定节点不符合该布局的条件，请检查连线方向、根节点和分组范围",
+          },
+        };
+      }
+      const movedCount = trackNodes.filter(
+        (node, index) => !node.collisionBox.getRectangle().location.equals(locations[index]),
+      ).length;
+      return { success: true, mode, movedCount };
+    },
+);
 addExecutor("create_text_node", () => (project, { text, color, width, sizeAdjust }, references) => {
   if (width !== undefined && sizeAdjust === "auto") {
     return {
@@ -466,12 +511,32 @@ addExecutor("batch_change_color", () => (project, { refs, color }, references) =
   }
   return { changedCount };
 });
-addExecutor(
-  "get_object_details",
-  () =>
-    (_project, { refs }, references) =>
-      refs.map((ref: string) => toAgentObjectInfo(references.resolve(ref), references)),
-);
+addExecutor("get_object_details", () => (_project, { refs }, references) => {
+  return refs.map((ref: string) => {
+    const object = references.resolve(ref);
+    const info = toAgentObjectInfo(object, references);
+    if (object instanceof Entity) info.detailsMarkdown = DetailsManager.detailsToMarkdown(object.details);
+    return info;
+  });
+});
+addExecutor("edit_node_details", () => (project, { ref, markdown, mode }, references) => {
+  const node = references.resolve(ref, "node");
+  if (!(node instanceof Entity)) {
+    return { success: false, error: { code: "unsupported_node_type", ref, message: "仅可修改节点的详细信息" } };
+  }
+  if (project.closing || isUnavailableNode(node)) {
+    return { success: false, error: { code: "unavailable_node", ref, message: "节点已锁定、已折叠或工程正在关闭" } };
+  }
+  const blocks = markdown.trim() ? DetailsManager.markdownToDetails(markdown) : [];
+  const details = mode === "append" ? [...node.details, ...blocks] : blocks;
+  const changed = !isEqual(node.details, details);
+  if (changed) {
+    node.details = details;
+    project.syncAssociationManager.syncFrom(node, "details");
+    project.historyManager.recordStep();
+  }
+  return { success: true, ref, mode, changed };
+});
 addExecutor("check_connections", () => (project, { pairs }, references) => {
   const results: { fromRef: string; toRef: string; connected: boolean }[] = [];
   for (const [fromRef, toRef] of pairs) {
@@ -762,15 +827,13 @@ addExecutor(
       references,
       { abortSignal, reportCanvasAddition },
     ) => {
-      const [imageUtils, imageNodeFactory, entityDetailsManager, openverseImageSearch] = await Promise.all([
+      const [imageUtils, imageNodeFactory, openverseImageSearch] = await Promise.all([
         import("@/core/service/dataManageService/imageUtils"),
         import("@/core/service/dataManageService/imageNodeFactory"),
-        import("@/core/stage/stageObject/tools/entityDetailsManager"),
         import("./OpenverseImageSearch"),
       ]);
       const { prepareImageBlobForImport } = imageUtils;
       const { calculateImageDisplaySize, createImageNodeFromBlob } = imageNodeFactory;
-      const { DetailsManager } = entityDetailsManager;
       const { findDownloadableOpenverseImage } = openverseImageSearch;
       const { candidate, image: prepared } = await findDownloadableOpenverseImage(query, {
         orientation: preferredOrientation as ImageOrientation | undefined,

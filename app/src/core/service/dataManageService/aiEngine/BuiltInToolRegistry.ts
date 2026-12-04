@@ -121,6 +121,15 @@ const edgeRefSchema = z
   .regex(/^e[1-9]\d*$/)
   .describe("当前项目中的连线引用，例如e1");
 
+const treeLayoutModes = [
+  "weighted_tree",
+  "tidy_tree",
+  "fishbone",
+  "bilateral_mind_map",
+  "organization_chart",
+  "logic_chart_right",
+  "logic_chart_left",
+] as const;
 const nodeLayoutModeSchema = z.enum([
   "grid_horizontal",
   "grid_vertical",
@@ -128,6 +137,7 @@ const nodeLayoutModeSchema = z.enum([
   "rectangle",
   "increase_spacing",
   "decrease_spacing",
+  ...treeLayoutModes,
 ]);
 export type NodeLayoutMode = z.infer<typeof nodeLayoutModeSchema>;
 
@@ -264,9 +274,9 @@ const definitions: BuiltInToolDefinition[] = [
   defineTool({
     name: "layout_nodes",
     description:
-      "整理画布上的指定节点和分组。grid_horizontal：横向方阵；grid_vertical：纵向方阵；mind_map：按已有连线生成树图；rectangle：矩形布局；increase_spacing / decrease_spacing：增大或缩小现有间距。请先完成节点和连线，再选择布局。",
+      "整理指定节点或分组。grid_horizontal / grid_vertical：横向／纵向方阵；mind_map：普通树图；rectangle：矩形布局；increase_spacing / decrease_spacing：调整现有间距。weighted_tree：加权布局；tidy_tree：整洁树；fishbone：鱼骨图；bilateral_mind_map：双侧思维导图；organization_chart：组织结构图；logic_chart_right / logic_chart_left：向右／向左逻辑图。请先完成连线，再对需要排布的树调用布局。加权及图式布局可指定树中的一个节点或分组；整洁树可指定一个分组或整棵树的节点。",
     inputSchema: z.object({
-      refs: z.array(nodeRefSchema).min(2).describe("至少两个需要布局且互不重复的节点项目级引用"),
+      refs: z.array(nodeRefSchema).min(1).describe("需布局且互不重复的节点或分组引用；普通布局至少需要两个节点"),
       mode: nodeLayoutModeSchema,
     }),
     capabilities: ["project", "references", "history", "effects", "layout", "settings"],
@@ -368,13 +378,28 @@ const definitions: BuiltInToolDefinition[] = [
   }),
   defineTool({
     name: "get_object_details",
-    description: "通过项目级引用数组获取对象的模型可读详细信息",
+    description: "根据项目级引用获取对象信息。对节点额外读取右侧「详细信息」的 Markdown 内容。",
     inputSchema: z.object({ refs: z.array(objectRefSchema).describe("对象引用数组") }),
     capabilities: ["project", "references", "image"],
     projectReferences: { reads: true, allocates: true },
     cancellation: "none",
     transaction: "none",
     persistence: "project-references",
+  }),
+  defineTool({
+    name: "edit_node_details",
+    description:
+      "将 Markdown 写入节点右侧「详细信息」。默认追加，保留原有富文本；仅当用户要求替换或清空时使用 replace。不会改节点正文。",
+    inputSchema: z.object({
+      ref: nodeRefSchema,
+      markdown: z.string().describe("要写入的 Markdown；replace 模式下传空字符串可清空详情"),
+      mode: z.enum(["append", "replace"]).default("append"),
+    }),
+    capabilities: ["project", "references", "history", "text", "settings"],
+    projectReferences: { reads: true, allocates: false },
+    cancellation: "none",
+    transaction: "non-transactional",
+    persistence: "project",
   }),
   defineTool({
     name: "check_connections",

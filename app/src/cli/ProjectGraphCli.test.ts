@@ -217,6 +217,7 @@ const openProjectToolMatrix: ReadonlyArray<{
   { category: "project", name: "get_parents", input: { ref: "n1" } },
   { category: "project", name: "batch_change_color", input: { refs: [], color: [0, 0, 0, 0] } },
   { category: "project", name: "get_object_details", input: { refs: [] } },
+  { category: "project", name: "edit_node_details", input: { ref: "n1", markdown: "Details", mode: "append" } },
   { category: "project", name: "check_connections", input: { pairs: [] } },
   { category: "project", name: "create_edges", input: { edges: [] } },
   { category: "project", name: "change_edge_text", input: { edgeRef: "e1", text: "" } },
@@ -1693,7 +1694,7 @@ if (hold) process.stdin.resume();
         ),
       );
 
-      expect(openProjectToolMatrix.filter(({ category }) => category === "project")).toHaveLength(20);
+      expect(openProjectToolMatrix.filter(({ category }) => category === "project")).toHaveLength(21);
       expect(openProjectToolMatrix.filter(({ category }) => category === "selection")).toHaveLength(6);
       expect(openProjectToolMatrix.filter(({ category }) => category === "viewport")).toHaveLength(4);
       expect(new Set(openProjectToolMatrix.map(({ name }) => name))).toHaveLength(openProjectToolMatrix.length);

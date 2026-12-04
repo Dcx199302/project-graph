@@ -50,6 +50,7 @@ const invocationDefinitions: readonly InvocationDefinition[] = [
   { category: "project", name: "get_parents", input: { ref: "n2" } },
   { category: "project", name: "batch_change_color", input: { refs: ["n1"], color: [20, 40, 60, 1] } },
   { category: "project", name: "get_object_details", input: { refs: ["n1"] } },
+  { category: "project", name: "edit_node_details", input: { ref: "n1", markdown: "Details" } },
   { category: "project", name: "check_connections", input: { pairs: [["n1", "n2"]] }, fixture: "graph" },
   { category: "project", name: "create_edges", input: { edges: [{ sourceRef: "n1", targetRef: "n2" }] } },
   { category: "project", name: "change_edge_text", input: { edgeRef: "e1", text: "updated" }, fixture: "graph" },
@@ -416,7 +417,7 @@ async function runAcceptance(): Promise<void> {
     >;
     if (
       ready.projectCount !== invocationDefinitions.length ||
-      ready.categories.project !== 20 ||
+      ready.categories.project !== 21 ||
       ready.categories.selection !== 6 ||
       ready.categories.viewport !== 4
     ) {

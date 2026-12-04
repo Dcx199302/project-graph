@@ -49,10 +49,8 @@ export class LayoutManager {
     );
   }
 
-  private getSelectedGraphItems() {
-    const selected = this.project.stageManager
-      .getSelectedEntities()
-      .filter((entity) => entity instanceof ConnectableEntity);
+  private getGraphItems(entitiesToLayout = this.project.stageManager.getSelectedEntities()) {
+    const selected = entitiesToLayout.filter((entity) => entity instanceof ConnectableEntity);
     const section = selected.length === 1 && selected[0] instanceof Section ? selected[0] : undefined;
     const entities = section?.children.filter((node) => node instanceof ConnectableEntity) ?? selected;
     const scope = section ?? getLayoutScope(entities);
@@ -60,8 +58,10 @@ export class LayoutManager {
     return { nodes: getMovableLayoutItems(entities, scope), scope, focus, selected, section };
   }
 
-  private getSelectedManagedDiagram(): { entities: ConnectableEntity[]; root?: ConnectableEntity } | undefined {
-    const { nodes, focus, scope } = this.getSelectedGraphItems();
+  private getManagedDiagram(
+    selection?: Entity[],
+  ): { entities: ConnectableEntity[]; root?: ConnectableEntity } | undefined {
+    const { nodes, focus, scope } = this.getGraphItems(selection);
     if (!nodes.length) return;
     if (!focus) return { entities: nodes };
 
@@ -73,6 +73,7 @@ export class LayoutManager {
     const links = new Map(
       items.map((node) => [node, { parents: new Set<ConnectableEntity>(), children: new Set<ConnectableEntity>() }]),
     );
+    if (!links.has(focus)) return;
     for (const edge of this.project.stageManager.getEdges()) {
       if ("lineType" in edge && edge.lineType === "dashed") continue;
       const source = getLayoutItem(edge.source, scope);
@@ -107,12 +108,16 @@ export class LayoutManager {
   }
 
   layoutSelectedDiagram(layout: DiagramLayout): boolean {
-    const diagram = this.getSelectedManagedDiagram();
+    return this.layoutDiagram(layout);
+  }
+
+  layoutDiagram(layout: DiagramLayout, selection?: Entity[]): boolean {
+    const diagram = this.getManagedDiagram(selection);
     return diagram ? this.project.autoLayout.applyManagedDiagram(diagram.entities, layout, diagram.root) : false;
   }
 
   private getSelectedDiagramNodes(layout: DiagramLayout): ConnectableEntity[] {
-    const { nodes, section } = this.getSelectedGraphItems();
+    const { nodes, section } = this.getGraphItems();
     const roots = section ? nodes.filter((node) => node.diagramLayout === layout) : [];
     return roots.length ? roots : nodes;
   }
@@ -139,7 +144,11 @@ export class LayoutManager {
   }
 
   layoutSelectedWeightedTree(): boolean {
-    const { nodes, scope, focus, selected, section } = this.getSelectedGraphItems();
+    return this.layoutWeightedTree();
+  }
+
+  layoutWeightedTree(selection?: Entity[]): boolean {
+    const { nodes, scope, focus, selected, section } = this.getGraphItems(selection);
     if (nodes.length === 0) return false;
     const items = focus ? getMovableLayoutItems(this.project.stageManager.getConnectableEntity(), scope) : nodes;
     const edges = this.project.stageManager
@@ -288,13 +297,17 @@ export class LayoutManager {
   }
 
   canLayoutSelectedTidyTree() {
-    return this.getSelectedGraphItems().nodes.length >= 2;
+    return this.getGraphItems().nodes.length >= 2;
   }
 
-  async layoutSelectedTidyTree(): Promise<"notTree" | "changed" | undefined> {
+  layoutSelectedTidyTree() {
+    return this.layoutTidyTree();
+  }
+
+  async layoutTidyTree(selection?: Entity[]): Promise<"notTree" | "changed" | undefined> {
     const run = ++this.graphLayoutRun;
-    const { nodes, scope } = this.getSelectedGraphItems();
-    if (nodes.length < 2) return;
+    const { nodes, scope } = this.getGraphItems(selection);
+    if (nodes.length < 2) return selection ? "notTree" : undefined;
 
     const nodeSet = new Set(nodes);
     const getEdges = () => {
@@ -309,7 +322,7 @@ export class LayoutManager {
       return edges;
     };
     const edges = getEdges();
-    if (edges.size === 0) return;
+    if (edges.size === 0) return selection ? "notTree" : undefined;
     const rectangles = new Map(nodes.map((node) => [node.uuid, node.collisionBox.getRectangle().clone()]));
     const fontScaleLevels = new Map(
       nodes.filter((node) => node instanceof TextNode).map((node) => [node.uuid, node.fontScaleLevel]),
@@ -317,10 +330,11 @@ export class LayoutManager {
     const { computeTidyTreeLayout } =
       await import("@/core/service/controlService/autoLayoutEngine/advancedGraphLayouts");
     const positions = computeTidyTreeLayout(rectangles, [...edges.values()], fontScaleLevels);
-    if (run !== this.graphLayoutRun) return;
+    if (run !== this.graphLayoutRun || this.project.closing) return selection ? "changed" : undefined;
     if (!positions) return "notTree";
 
-    const current = this.getSelectedGraphItems();
+    if (selection?.some((node) => this.project.stageManager.get(node.uuid) !== node)) return "changed";
+    const current = this.getGraphItems(selection);
     const currentNodes = new Set(current.nodes);
     const currentEdges = getEdges();
     if (

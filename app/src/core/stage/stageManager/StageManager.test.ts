@@ -1412,6 +1412,102 @@ it("publishes canvas feedback through the chat tool path only for a committed ed
   expect(activity.getSnapshot().changes).toHaveLength(1);
 });
 
+it.each([
+  ["fishbone", "fishbone"],
+  ["bilateral_mind_map", "bilateralMindMap"],
+  ["organization_chart", "organizationChart"],
+  ["logic_chart_right", "logicChartRight"],
+  ["logic_chart_left", "logicChartLeft"],
+] as const)("runs AI %s layout from one referenced node without changing selection", async (mode, diagram) => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  project.layoutManager = new LayoutManager(project);
+  const root = new TextNode(project, { text: "Root" });
+  const child = new TextNode(project, { text: "Child" });
+  const unrelated = new TextNode(project, { text: "Unrelated" });
+  child.moveTo(new Vector(280, 100));
+  unrelated.moveTo(new Vector(800, 0));
+  unrelated.isSelected = true;
+  const edge = lineEdge([root, child]);
+  project.stage.push(root, child, unrelated, edge);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  const references = new AIObjectReferenceRegistry(project);
+  const tools = createBuiltInToolAgentTools(project, references);
+
+  await expect(
+    tools.layout_nodes.execute!({ mode, refs: [references.getOrCreateRef(child)] }, {} as never),
+  ).resolves.toContain("success: true");
+  expect(root.diagramLayout).toBe(diagram);
+  expect(edge.graphLayout).toBe(diagram);
+  expect(project.stageManager.getSelectedEntities()).toEqual([unrelated]);
+  expect(project.historyManager.canUndo).toBe(true);
+  await expect(
+    tools.layout_nodes.execute!({ mode, refs: [references.getOrCreateRef(unrelated)] }, {} as never),
+  ).resolves.toContain("layout_not_applicable");
+});
+
+it.each([
+  ["weighted_tree", false],
+  ["tidy_tree", true],
+] as const)("runs AI %s without requiring a canvas selection", async (mode, useGroup) => {
+  const project = createProjectWithHistory();
+  project.autoLayout = new AutoLayout(project);
+  project.layoutManager = new LayoutManager(project);
+  const root = new TextNode(project, { text: "Root" });
+  const child = new TextNode(project, { text: "Child" });
+  child.moveTo(new Vector(260, 130));
+  const oldLocation = child.rectangle.location.clone();
+  const group = new Section(project, { children: [root, child] });
+  project.stage.push(root, child, lineEdge([root, child]));
+  if (useGroup) project.stage.push(group);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  const references = new AIObjectReferenceRegistry(project);
+  const tools = createBuiltInToolAgentTools(project, references);
+
+  const ref = references.getOrCreateRef(useGroup ? group : root);
+  await expect(tools.layout_nodes.execute!({ mode, refs: [ref] }, {} as never)).resolves.toContain("success: true");
+  expect(child.rectangle.location).not.toEqual(oldLocation);
+  expect(project.stageManager.getSelectedEntities()).toEqual([]);
+  expect(project.historyManager.canUndo).toBe(true);
+});
+
+it("reads, appends and replaces AI node details while preserving the canvas title and undo", async () => {
+  const project = createProjectWithHistory();
+  const node = new TextNode(project, {
+    text: "Canvas title",
+    details: [{ type: "p", children: [{ text: "Original", bold: true }] }],
+  });
+  project.stage.push(node);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  const syncFrom = vi.fn();
+  Object.assign(project.syncAssociationManager, { syncFrom });
+  const references = new AIObjectReferenceRegistry(project);
+  const ref = references.getOrCreateRef(node);
+  const tools = createBuiltInToolAgentTools(project, references);
+  const edit = (markdown: string, mode?: "append" | "replace") =>
+    tools.edit_node_details.execute!({ ref, markdown, mode }, {} as never);
+
+  await expect(edit("## Summary")).resolves.toContain("mode: append");
+  expect(node.details[0].children).toEqual([{ text: "Original", bold: true }]);
+  await expect(tools.get_object_details.execute!({ refs: [ref] }, {} as never)).resolves.toContain("## Summary");
+  expect(syncFrom).toHaveBeenCalledExactlyOnceWith(node, "details");
+
+  await expect(edit("", "replace")).resolves.toContain("changed: true");
+  expect(node.details).toEqual([]);
+  expect(node.text).toBe("Canvas title");
+  project.historyManager.undo();
+  await expect(tools.get_object_details.execute!({ refs: [ref] }, {} as never)).resolves.toContain("## Summary");
+  const restored = project.stageManager.getTextNodes()[0];
+  const locked = new Section(project, { children: [restored], locked: true });
+  project.stage.push(locked);
+  project.stageManager.updateReferences();
+  await expect(edit("Should stay out")).resolves.toContain("unavailable_node");
+  expect(syncFrom).toHaveBeenCalledTimes(2);
+});
+
 it.each([0.25, 1, 6])("keeps canvas interaction glyphs the same size at zoom %s", (scale) => {
   const project = createProjectWithHistory();
   const [source, target] = ["Source", "Target"].map((text) => new TextNode(project, { text }));

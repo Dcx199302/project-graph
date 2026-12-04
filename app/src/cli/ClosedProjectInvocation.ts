@@ -161,7 +161,12 @@ const closedProjectCapabilityServices: Partial<
   ],
   text: [closedProjectServices.text, closedProjectServices.syncAssociation],
   graph: [closedProjectServices.graph],
-  layout: [closedProjectServices.entityMove, closedProjectServices.layout, closedProjectServices.layoutManager],
+  layout: [
+    closedProjectServices.section,
+    closedProjectServices.entityMove,
+    closedProjectServices.layout,
+    closedProjectServices.layoutManager,
+  ],
   "tree-import": [
     closedProjectServices.entityMove,
     closedProjectServices.fastTreeLayout,

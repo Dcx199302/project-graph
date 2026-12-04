@@ -98,6 +98,22 @@ describe("AI layout tool schemas", () => {
     expect(getBuiltInToolWindowEntries().some((candidate) => candidate.name.includes("placement"))).toBe(false);
   });
 
+  it("allows one reference for tree-specific layouts", () => {
+    const { parameters } = getTool("layout_nodes");
+    for (const mode of [
+      "weighted_tree",
+      "tidy_tree",
+      "fishbone",
+      "bilateral_mind_map",
+      "organization_chart",
+      "logic_chart_right",
+      "logic_chart_left",
+    ]) {
+      expect(parameters.safeParse({ refs: ["n1"], mode }).success, mode).toBe(true);
+    }
+    expect(parameters.safeParse({ refs: [], mode: "fishbone" }).success).toBe(false);
+  });
+
   it.each([
     ["grid_horizontal", "layoutToSquare", ["horizontal"]],
     ["grid_vertical", "layoutToSquare", ["vertical"]],
@@ -130,6 +146,7 @@ describe("AI layout tool schemas", () => {
     const refs = [second, first].map((node) => references.getOrCreateRef(node));
     expect(getFields(getTool("layout_nodes").parameters)).toEqual(["refs", "mode"]);
 
+    await expect(tools.layout_nodes.execute({ refs: [refs[0]], mode })).resolves.toContain("too_few_refs");
     await expect(tools.layout_nodes.execute({ refs: [refs[0], refs[0]], mode })).resolves.toContain("duplicate_refs");
     expect(implementations[method]).not.toHaveBeenCalled();
     await expect(tools.layout_nodes.execute({ refs, mode })).resolves.toContain("success: true");

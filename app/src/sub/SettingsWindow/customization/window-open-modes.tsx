@@ -26,18 +26,12 @@ const MODE_LABELS: Record<SubWindowOpenMode, string> = {
 
 const WINDOW_LABELS: Record<SubWindowId, string> = {
   AIToolsWindow: "AI 工具列表",
-  AIWindow: "AI 助手",
-  AttachmentsWindow: "附件管理器",
   AutoCompleteWindow: "自动补全",
   LogicNodePanel: "逻辑节点",
-  BackgroundManagerWindow: "背景管理器",
   ColorPaletteWindow: "当前文件颜色表",
   ColorWindow: "调色盘",
-  ColorManagerPanel: "颜色管理",
   CollaborationWindow: "协作",
-  EditUrlNodeLinkWindow: "编辑 URL 节点链接",
   ExportPngWindow: "导出 PNG",
-  FindWindow: "搜索",
   FormWindow: "表单",
   GenerateNodeTree: "生成节点群",
   GenerateNodeTreeByMarkdown: "Markdown 生成节点群",
@@ -48,16 +42,11 @@ const WINDOW_LABELS: Record<SubWindowId, string> = {
   NewExportPngWindow: "新导出 PNG",
   NodeDetailsWindow: "节点详情",
   OnboardingWindow: "引导",
-  OutlineWindow: "大纲",
   RecentFilesWindow: "最近打开的文件",
-  ReferencesWindow: "引用管理器",
   SectionReferencePanel: "框引用面板",
-  TagWindow: "标签管理器",
   LittleTagWindow: "单个标签窗口",
   TestWindow: "测试窗口",
   TextImportWindow: "文本导入",
-  WelcomeWindow: "欢迎页",
-  SettingsWindow: "设置",
 };
 
 export default function WindowOpenModesPage() {

@@ -1,213 +1,294 @@
 import { Vector } from "@graphif/data-structures";
-import { cn } from "@udecode/cn";
-import { useAtomValue } from "jotai";
-import { CircleAlert, CloudUpload, X } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { cn } from "@/utils/cn";
+import { File, FileImage, History, Palette, PanelTop, Plus, X } from "lucide-react";
+import { memo, useEffect, useRef, type MouseEvent } from "react";
+import { useTranslation } from "react-i18next";
 import TabContextMenu from "./components/tab-context-menu";
 import { Button } from "./components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { Project, ProjectState } from "./core/Project";
 import { SoundService } from "./core/service/feedbackService/SoundService";
 import { Settings } from "./core/service/Settings";
-import { ComponentTab, Tab } from "./core/Tab";
+import { ComponentTab, isWelcomeTab, Tab } from "./core/Tab";
+import { FIXED_SIDE_GROUP_IDS } from "./core/TabGroup";
 import { TabWorkspace } from "./core/TabWorkspace";
-import { activeResourceTabAtom } from "./state";
 import { replaceTextWhenProtect } from "./utils/font";
 
-// 将 ProjectTabs 移出 App 组件，作为独立组件
+const toolIcons = {
+  ColorPaletteWindow: Palette,
+  KeyboardRecentFilesWindow: History,
+  RecentFilesWindow: History,
+  NewExportPngWindow: FileImage,
+  ExportPngWindow: FileImage,
+};
+
 export const ProjectTabs = memo(function ProjectTabs({
   groupId,
   tabs,
+  draftPositions,
+  hasResourceTabs,
   activeTab,
   onTabClick,
   onTabClose,
+  onNewTab,
   isClassroomMode,
 }: {
   groupId: string;
   tabs: Tab[];
+  draftPositions: ReadonlyMap<string, number>;
+  hasResourceTabs: boolean;
   activeTab: Tab | undefined;
   onTabClick: (tab: Tab) => void;
-  onTabClose: (tab: Tab) => void;
+  onTabClose: (tab: Tab) => void | Promise<void>;
+  onNewTab?: () => void;
   isClassroomMode: boolean;
 }) {
-  const tabsContainerRef = useRef<HTMLDivElement>(null);
-  const scrollPositionRef = useRef(0);
-  const [protectingPrivacy, setProtectingPrivacy] = useState(Settings.protectingPrivacy);
-  const activeResourceTab = useAtomValue(activeResourceTabAtom);
+  const { t } = useTranslation("canvasTabs");
+  const [protectingPrivacy] = Settings.use("protectingPrivacy");
+  const scroller = useRef<HTMLDivElement>(null);
+  const activeCanvas = useRef<HTMLButtonElement>(null);
+  const canvases = tabs.filter((tab) => tab instanceof Project || isWelcomeTab(tab));
+  const tools = tabs.filter((tab) => !(tab instanceof Project) && !isWelcomeTab(tab));
 
   useEffect(() => {
-    const unwatch = Settings.watch("protectingPrivacy", setProtectingPrivacy);
-    return unwatch;
-  }, []);
+    if (!activeCanvas.current || !scroller.current) return;
+    const tab = activeCanvas.current.getBoundingClientRect();
+    const bar = scroller.current.getBoundingClientRect();
+    if (tab.right > bar.right) scroller.current.scrollLeft += tab.right - bar.right;
+    else if (tab.left < bar.left) scroller.current.scrollLeft -= bar.left - tab.left;
+  }, [activeTab, tabs.length, draftPositions]);
 
-  // 保存滚动位置
-  const saveScrollPosition = useCallback(() => {
-    if (tabsContainerRef.current) {
-      scrollPositionRef.current = tabsContainerRef.current.scrollLeft;
+  const startTabDrag = (tab: Tab, event: MouseEvent, closable = tab.closable) => {
+    if (event.button === 1 && closable) {
+      event.preventDefault();
+      void onTabClose(tab);
+      return;
     }
-  }, []);
-
-  // 恢复滚动位置
-  const restoreScrollPosition = useCallback(() => {
-    if (tabsContainerRef.current) {
-      tabsContainerRef.current.scrollLeft = scrollPositionRef.current;
-    }
-  }, []);
-
-  // 处理标签点击
-  const handleTabClick = useCallback(
-    (tab: Tab) => {
-      saveScrollPosition();
-      onTabClick(tab);
-      // 微任务中恢复滚动位置
-      Promise.resolve().then(restoreScrollPosition);
-    },
-    [onTabClick, saveScrollPosition, restoreScrollPosition],
-  );
-
-  // 处理标签关闭
-  const handleTabClose = useCallback(
-    async (tab: Tab, e: React.MouseEvent) => {
-      e.stopPropagation();
-      saveScrollPosition();
-      await onTabClose(tab);
-      Promise.resolve().then(restoreScrollPosition);
-    },
-    [onTabClose, saveScrollPosition, restoreScrollPosition],
-  );
-
-  // 监听滚动
-  const handleScroll = useCallback(() => {
-    saveScrollPosition();
-  }, [saveScrollPosition]);
+    if (event.button !== 0) return;
+    SoundService.play.mouseClickButton();
+    onTabClick(tab);
+    const start = new Vector(event.clientX, event.clientY);
+    let dragged = false;
+    const onMove = (move: globalThis.MouseEvent) => {
+      if (new Vector(move.clientX, move.clientY).subtract(start).magnitude() < 8) return;
+      dragged = true;
+      TabWorkspace.previewDrop(move.clientX, move.clientY);
+    };
+    const onUp = (up: globalThis.MouseEvent) => {
+      window.removeEventListener("mousemove", onMove);
+      if (!dragged) return;
+      const target = TabWorkspace.getDropTarget(up.clientX, up.clientY);
+      TabWorkspace.clearDropPreview();
+      if (target) TabWorkspace.moveTab(tab.id, target);
+      else TabWorkspace.float(tab.id, new Vector(up.clientX - 80, up.clientY - 12));
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp, { once: true });
+  };
 
   return (
     <div
-      ref={tabsContainerRef}
       data-pg-tab-bar
       data-pg-tab-group-bar-id={groupId}
       className={cn(
-        "hover:bg-background/60 scrollbar-hide pointer-events-auto z-10 flex h-8 w-max max-w-full items-center gap-1.5 overflow-x-auto px-3 py-1 whitespace-nowrap transition-[background-color,opacity] duration-150 hover:opacity-100",
-        isClassroomMode && "opacity-0",
+        "border-border/65 pointer-events-auto flex h-8 w-full min-w-0 items-center gap-1.5 border-b px-1.5",
+        isClassroomMode && "pointer-events-none opacity-0",
       )}
-      onScroll={handleScroll}
-      onWheel={(event) => {
-        if (event.shiftKey || event.ctrlKey || event.deltaX !== 0) return;
-        event.currentTarget.scrollLeft += event.deltaY;
-      }}
     >
-      {tabs.map((tab) => (
-        <TabContextMenu key={tab.id} tab={tab} onClose={onTabClose}>
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-1",
+          groupId === FIXED_SIDE_GROUP_IDS.left && !canvases.length && !onNewTab && "hidden",
+        )}
+      >
+        <div
+          ref={scroller}
+          role={canvases.length ? "tablist" : undefined}
+          aria-label={canvases.length ? t("label") : undefined}
+          className="scrollbar-hide flex min-w-0 shrink items-center gap-0.5 overflow-x-auto"
+          onWheel={(event) => {
+            if (!event.shiftKey && !event.ctrlKey && event.deltaX === 0) event.currentTarget.scrollLeft += event.deltaY;
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.stopPropagation();
+              return;
+            }
+            if (
+              !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key) ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.metaKey
+            )
+              return;
+            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+            const current = buttons.indexOf(event.target as HTMLButtonElement);
+            if (current < 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const step = event.key === "ArrowLeft" ? -1 : 1;
+            const index =
+              event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? canvases.length - 1
+                  : (current + step + canvases.length) % canvases.length;
+            buttons[index]?.focus();
+            onTabClick(canvases[index]);
+          }}
+        >
+          {canvases.map((tab) => {
+            const selected = activeTab === tab;
+            const welcome = isWelcomeTab(tab);
+            const project = tab instanceof Project ? tab : undefined;
+            const draftPosition = draftPositions.get(tab.id);
+            let title = tab.title;
+            if (welcome) title = t("welcome");
+            else if (draftPosition !== undefined)
+              title = draftPositions.size === 1 ? t("draft") : `${t("draft")} (${draftPosition})`;
+            const name = protectingPrivacy ? replaceTextWhenProtect(title) : title;
+            const Icon = tab.icon ?? File;
+            const unsaved = project?.projectState === ProjectState.Unsaved;
+            const closable = tab.closable && (!welcome || hasResourceTabs);
+            return (
+              <TabContextMenu key={tab.id} tab={tab} onClose={onTabClose} closable={closable}>
+                <div
+                  data-pg-docked-tab-id={tab.id}
+                  data-pg-tab-order={tabs.indexOf(tab)}
+                  className={cn(
+                    "group flex h-7 max-w-48 min-w-0 shrink-0 items-center rounded-t-md border border-b-0 border-transparent pr-1",
+                    selected
+                      ? "bg-background text-foreground border-border/80 shadow-xs"
+                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                  )}
+                >
+                  <button
+                    ref={selected ? activeCanvas : undefined}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    tabIndex={
+                      selected || (canvases[0] === tab && !canvases.some((canvas) => canvas === activeTab)) ? 0 : -1
+                    }
+                    title={name}
+                    className="focus-visible:ring-ring flex h-full min-w-0 items-center gap-1.5 rounded-t-md px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset"
+                    onMouseDown={(event) => startTabDrag(tab, event, closable)}
+                    onClick={(event) => {
+                      if (event.detail === 0) onTabClick(tab);
+                    }}
+                  >
+                    <Icon className="size-3.5 shrink-0" />
+                    <span className="truncate">{name}</span>
+                  </button>
+                  {closable && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="group/close relative size-6 shrink-0"
+                      title={t("close")}
+                      aria-label={`${t("close")} ${name}`}
+                      disabled={project?.isSaving}
+                      onClick={() => {
+                        void onTabClose(tab);
+                      }}
+                    >
+                      {unsaved && (
+                        <span className="absolute size-1.5 rounded-full bg-current group-hover/close:opacity-0 group-focus-visible/close:opacity-0" />
+                      )}
+                      <X
+                        className={cn(
+                          "size-3.5",
+                          unsaved
+                            ? "opacity-0 group-hover/close:opacity-100 group-focus-visible/close:opacity-100"
+                            : !selected && "opacity-60 group-hover:opacity-100",
+                        )}
+                      />
+                    </Button>
+                  )}
+                </div>
+              </TabContextMenu>
+            );
+          })}
+        </div>
+        {onNewTab && (
           <Button
-            data-pg-docked-tab-id={tab.id}
-            className={cn(
-              "outline-inset h-full shrink-0 cursor-pointer rounded-full px-3 shadow-xs",
-              activeTab === tab
-                ? "bg-primary/20 text-foreground hover:bg-primary/25 ring-primary/40 ring-1 ring-inset"
-                : "bg-background/80 text-muted-foreground hover:bg-background hover:text-foreground",
-              tab instanceof Project && tab.isSaving && "animate-pulse",
-            )}
-            onMouseDown={(e) => {
-              if (e.button === 0) {
-                SoundService.play.mouseClickButton();
-                handleTabClick(tab);
-                const start = new Vector(e.clientX, e.clientY);
-                let dragged = false;
-                const onMouseUp = (event: MouseEvent) => {
-                  window.removeEventListener("mousemove", onMouseMove);
-                  window.removeEventListener("mouseup", onMouseUp);
-                  const target = TabWorkspace.getDropTarget(event.clientX, event.clientY);
-                  TabWorkspace.clearDropPreview();
-                  if (!dragged) return;
-                  if (target) {
-                    TabWorkspace.moveTab(tab.id, target);
-                  } else {
-                    TabWorkspace.float(tab.id, new Vector(event.clientX - 80, event.clientY - 12));
-                  }
-                };
-                const onMouseMove = (event: MouseEvent) => {
-                  if (new Vector(event.clientX, event.clientY).subtract(start).magnitude() < 8) return;
-                  dragged = true;
-                  TabWorkspace.previewDrop(event.clientX, event.clientY);
-                };
-                window.addEventListener("mousemove", onMouseMove);
-                window.addEventListener("mouseup", onMouseUp);
-              } else if (e.button === 1) {
-                e.preventDefault();
-                saveScrollPosition();
-                onTabClose(tab);
-                Promise.resolve().then(restoreScrollPosition);
-                SoundService.play.cuttingLineRelease();
-              }
-            }}
-            onMouseEnter={() => {
-              SoundService.play.mouseEnterButton();
-            }}
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground size-7 shrink-0"
+            aria-label={t("new")}
+            title={t("new")}
+            onClick={onNewTab}
           >
-            <span className="flex items-center gap-1 text-xs">
-              {tab.icon && <tab.icon className="size-3" />}
-              {(() => {
-                const name = tab.title;
-                return protectingPrivacy ? replaceTextWhenProtect(name ?? "") : name;
-              })()}
-              {tab instanceof ComponentTab && tab.contextTarget === "activeResourceTab" && (
-                <span className="max-w-32 truncate opacity-70">→ {activeResourceTab?.title ?? "无项目"}</span>
-              )}
-            </span>
-            <div
-              className="flex size-4 cursor-pointer items-center justify-center hover:opacity-100"
-              onClick={(e) => {
-                if (tab instanceof Project && tab.isSaving) {
-                  // 如果正在保存中，显示提示
-                  toast.warning("正在保存中，请勿擅自做多余的操作");
-                  SoundService.play.cuttingLineRelease();
-                } else if (tab instanceof Project && tab.projectState === ProjectState.Unsaved) {
-                  // 如果是未保存状态，根据项目类型执行不同操作
-                  if (tab.uri.scheme === "draft") {
-                    // 草稿文件，弹出对话框
-                    handleTabClose(tab, e);
-                    SoundService.play.cuttingLineRelease();
-                  } else {
-                    // 已有的文件，直接保存
-                    tab.save();
-                    SoundService.play.cuttingLineRelease();
-                  }
-                } else {
-                  // 其他状态，执行关闭操作
-                  handleTabClose(tab, e);
-                  SoundService.play.cuttingLineRelease();
-                }
-              }}
-            >
-              {tab instanceof Project && tab.isSaving ? (
-                <span className="grid size-3.5 animate-spin grid-cols-2">
-                  <span className="border-accent-foreground w-full animate-pulse rounded-full border-1 p-0.5"></span>
-                  <span className="border-accent-foreground w-full rounded-full border-1 p-0.5"></span>
-                  <span className="border-accent-foreground w-full rounded-full border-1 p-0.5"></span>
-                  <span className="border-accent-foreground w-full animate-pulse rounded-full border-1 p-0.5"></span>
-                </span>
-              ) : tab instanceof Project && tab.projectState === ProjectState.Saved ? (
-                <X className="scale-75 opacity-75" />
-              ) : tab instanceof Project && tab.projectState === ProjectState.Stashed ? (
-                <CloudUpload />
-              ) : tab instanceof Project ? (
-                <Tooltip>
-                  {/* 醒目提醒用户，崩溃了丢了文件别怪开发者提醒不到位 */}
-                  <TooltipTrigger>
-                    <span className="flex size-4 items-center justify-center">
-                      <CircleAlert className="*:text-destructive! text-destructive!" />
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>未保存！</TooltipContent>
-                </Tooltip>
-              ) : (
-                <X className="scale-75 opacity-75" />
-              )}
-            </div>
+            <Plus />
           </Button>
-        </TabContextMenu>
-      ))}
+        )}
+      </div>
+      {tools.length > 0 && (
+        <div
+          role="group"
+          aria-label={t("tools")}
+          className={cn(
+            "scrollbar-hide flex min-w-0 shrink items-center gap-0.5 overflow-x-auto",
+            canvases.length ? "max-w-[40%]" : "max-w-full",
+          )}
+        >
+          {tools.map((tab) => {
+            const kind = tab instanceof ComponentTab ? tab.reuseKey?.split(":")[0] : undefined;
+            const Icon = tab.icon ?? toolIcons[kind as keyof typeof toolIcons] ?? PanelTop;
+            const name = tab.title || t("tools");
+            const selected = activeTab === tab;
+            return (
+              <TabContextMenu key={tab.id} tab={tab} onClose={onTabClose}>
+                <div
+                  className="flex shrink-0 items-center"
+                  data-pg-docked-tab-id={tab.id}
+                  data-pg-tab-order={tabs.indexOf(tab)}
+                >
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        data-state={selected ? "on" : "off"}
+                        className="text-muted-foreground data-[state=on]:bg-accent data-[state=on]:text-foreground size-8"
+                        aria-label={name}
+                        aria-pressed={selected}
+                        onMouseDown={(event) => startTabDrag(tab, event)}
+                        onClick={(event) => {
+                          if (event.detail === 0) onTabClick(tab);
+                        }}
+                      >
+                        <Icon />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" sideOffset={6} followCursor={false}>
+                      {name}
+                    </TooltipContent>
+                  </Tooltip>
+                  {selected && tab.closable && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="text-muted-foreground size-6"
+                      aria-label={`${t("close")} ${name}`}
+                      title={t("close")}
+                      onClick={() => {
+                        void onTabClose(tab);
+                      }}
+                    >
+                      <X />
+                    </Button>
+                  )}
+                </div>
+              </TabContextMenu>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 });

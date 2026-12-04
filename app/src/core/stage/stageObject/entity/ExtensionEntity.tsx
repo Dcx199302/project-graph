@@ -90,6 +90,14 @@ export class ExtensionEntity extends ConnectableEntity {
     this.updateFatherSectionByMove();
   }
 
+  public override resizeByStep(step: 1 | -1, anchorRate = Vector.getZero()): void {
+    const rectangle = this.rectangle;
+    if (this.collisionBox.shapes.length !== 1 || !(rectangle instanceof Rectangle)) return;
+    const size = rectangle.size.multiply(Math.SQRT2 ** step);
+    this.collisionBox.shapes[0] = new Rectangle(this.getResizeLocation(rectangle, size, anchorRate), size);
+    this.updateFatherSectionByMove();
+  }
+
   public markDirty() {
     this._isDirty = true;
   }

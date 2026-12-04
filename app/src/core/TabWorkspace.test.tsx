@@ -5,6 +5,7 @@ import {
   activeGroupIdAtom,
   activeResourceTabAtom,
   activeTabAtom,
+  projectPanelAtom,
   store,
   tabGroupRootAtom,
   tabsAtom,
@@ -12,13 +13,18 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { URI } from "vscode-uri";
 
-vi.mock("./service/Settings", () => ({ Settings: { maxFps: 60, maxFpsUnfocused: 60 } }));
+vi.mock("./service/Settings", () => ({
+  Settings: { maxFps: 60, maxFpsUnfocused: 60, subWindowOpenModes: undefined },
+}));
 vi.mock("./service/Telemetry", () => ({ Telemetry: { event: vi.fn() } }));
 vi.mock("@/components/ui/dialog", () => ({ Dialog: { buttons: vi.fn() } }));
 
 import { Tab } from "./Tab";
 import { createTabGroup, findTabGroupByTabId, FIXED_SIDE_GROUP_IDS } from "./TabGroup";
 import { TabWorkspace } from "./TabWorkspace";
+import { Settings } from "./service/Settings";
+import { createSubWindow } from "./subWindowOpen";
+import { DEFAULT_SUB_WINDOW_OPEN_MODES } from "./subWindowOpenModes";
 
 class TestTab extends Tab {
   getComponent() {
@@ -46,6 +52,7 @@ describe("TabWorkspace", () => {
     store.set(activeResourceTabAtom, undefined);
     store.set(tabGroupRootAtom, null);
     store.set(activeGroupIdAtom, undefined);
+    Settings.subWindowOpenModes = { ...DEFAULT_SUB_WINDOW_OPEN_MODES };
   });
 
   afterEach(() => {
@@ -53,6 +60,61 @@ describe("TabWorkspace", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     document.body.replaceChildren();
+  });
+
+  it("focuses the existing named window and updates its requested page", () => {
+    const original = createSubWindow("RecentFilesWindow", {
+      title: "Recent files",
+      children: "First",
+      refreshOnReuse: true,
+    });
+    TabWorkspace.open(new TestTab({}));
+    const reused = createSubWindow("RecentFilesWindow", {
+      title: "Recent files",
+      children: "Second",
+      refreshOnReuse: true,
+    });
+    expect(reused).toBe(original);
+    expect(original.children).toBe("Second");
+    expect(store.get(tabsAtom)).toHaveLength(2);
+    expect(store.get(activeTabAtom)).toBe(original);
+    expect(findTabGroupByTabId(store.get(tabGroupRootAtom), original.id)?.activeTabId).toBe(original.id);
+  });
+
+  it("reuses project tools by scope and keeps independent forms separate", () => {
+    const first = TabWorkspace.open(Object.assign(new TestTab({}), { uri: URI.file("/first.prg") }));
+    const options = { contextTarget: "activeResourceTab" as const };
+    const palette = createSubWindow("ColorPaletteWindow", { ...options, reuseAcrossProjects: true });
+    const exportTab = createSubWindow("ExportPngWindow", options);
+    const second = TabWorkspace.open(Object.assign(new TestTab({}), { uri: URI.file("/second.prg") }));
+    expect(createSubWindow("ColorPaletteWindow", { ...options, reuseAcrossProjects: true })).toBe(palette);
+    expect(createSubWindow("ExportPngWindow", options)).not.toBe(exportTab);
+    TabWorkspace.focus(first.id);
+    expect(createSubWindow("ExportPngWindow", options)).toBe(exportTab);
+    expect(createSubWindow("FormWindow", options)).not.toBe(createSubWindow("FormWindow", options));
+    expect(store.get(activeResourceTabAtom)).not.toBe(second);
+  });
+
+  it("opens a new canvas in the canvas group while a side tool has focus", () => {
+    const first = TabWorkspace.open(Object.assign(new TestTab({}), { uri: URI.file("/first.prg") }));
+    const tool = createSubWindow("ColorPaletteWindow", {});
+    expect(store.get(activeGroupIdAtom)).toBe(FIXED_SIDE_GROUP_IDS.right);
+    const second = TabWorkspace.open(Object.assign(new TestTab({}), { uri: URI.file("/second.prg") }));
+    const root = store.get(tabGroupRootAtom);
+    expect(findTabGroupByTabId(root, second.id)?.tabIds).toEqual([first.id, second.id]);
+    expect(findTabGroupByTabId(root, tool.id)?.tabIds).toEqual([tool.id]);
+  });
+
+  it("opens project search in the sidebar and focuses its canvas without adding a workspace tab", () => {
+    const canvas = TabWorkspace.open(Object.assign(new TestTab({}), { uri: URI.file("/canvas.prg") }));
+    const tool = createSubWindow("ColorPaletteWindow", {});
+
+    TabWorkspace.showProjectPanel(canvas.id, "search");
+    expect(store.get(projectPanelAtom)).toEqual({ projectId: canvas.id, panel: "search" });
+    expect(store.get(tabsAtom)).toEqual([canvas, tool]);
+    expect(findTabGroupByTabId(store.get(tabGroupRootAtom), canvas.id)?.activeTabId).toBe(canvas.id);
+    expect(store.get(activeTabAtom)).toBe(canvas);
+    expect(store.get(activeResourceTabAtom)).toBe(canvas);
   });
 
   it.each(["horizontal", "vertical"] as const)(

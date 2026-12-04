@@ -3407,8 +3407,10 @@ dependencies = [
 name = "project-graph"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "base64 0.22.1",
  "dirs 6.0.0",
+ "gtk",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",

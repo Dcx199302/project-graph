@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Vector } from "@graphif/data-structures";
+import { Rectangle } from "@graphif/shapes";
+import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 
 vi.mock("@/core/Project", () => ({ Project: class Project {} }));
 vi.mock("@/core/stage/stageObject/abstract/ConnectableEntity", () => ({
@@ -22,6 +25,24 @@ vi.mock("@/core/service/Settings", () => ({
 vi.mock("@/core/service/dataManageService/imageUtils", () => ({ applyBlackAndWhite: vi.fn() }));
 
 import { ImageNode } from "./ImageNode";
+
+it.each([
+  { zoom: 0.25, height: 200, expectedViewSize: 18 },
+  { zoom: 1, height: 200, expectedViewSize: 18 },
+  { zoom: 5, height: 200, expectedViewSize: 18 },
+  { zoom: 1, height: 12, expectedViewSize: 6 },
+])("keeps the resize target at the corner at zoom $zoom and height $height", ({ zoom, height, expectedViewSize }) => {
+  const project = { attachments: new Map(), camera: { currentScale: zoom } };
+  const rect = new Rectangle(new Vector(20, 30), new Vector(300, height));
+  const image = new ImageNode(project as never, { collisionBox: new CollisionBox([rect]) });
+
+  const handle = image.getResizeHandleRect();
+  expect(handle.width * zoom).toBeCloseTo(expectedViewSize);
+  expect(handle.height * zoom).toBeCloseTo(expectedViewSize);
+  expect(handle.rightBottom).toEqual(rect.rightBottom);
+  expect(handle.isPointIn(handle.center)).toBe(true);
+  expect(handle.isPointIn(rect.center)).toBe(false);
+});
 
 describe("ImageNode cleanup", () => {
   beforeEach(() => {

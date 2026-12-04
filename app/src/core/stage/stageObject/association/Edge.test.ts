@@ -16,7 +16,15 @@ vi.mock("@/core/service/Settings", () => ({
     },
   },
 }));
-vi.mock("@/utils/font", () => ({ getMultiLineTextSize: () => new Vector(20, 20) }));
+vi.mock("@/utils/font", () => ({
+  getMultiLineTextSize: (text: string, fontSize: number, lineHeight: number) => {
+    const lines = text.split("\n");
+    return new Vector(
+      Math.max(...lines.map((line) => line.length)) * fontSize * 0.5,
+      lines.length * fontSize * lineHeight,
+    );
+  },
+}));
 vi.mock("../abstract/ConnectableEntity", () => ({ ConnectableEntity: class {} }));
 vi.mock("../entity/ConnectPoint", () => ({ ConnectPoint: class {} }));
 vi.mock("../entity/TextNode", () => ({ TextNode: class {} }));
@@ -29,6 +37,7 @@ import { Section } from "../entity/Section";
 import { LineEdge } from "./LineEdge";
 import { EdgeCollisionBoxGetter } from "./EdgeCollisionBoxGetter";
 import { Settings } from "@/core/service/Settings";
+import { Direction } from "@/types/directions";
 
 function node(x: number) {
   return Object.assign(Object.create(TextNode.prototype), {
@@ -126,6 +135,36 @@ describe("edge geometry cache", () => {
 
     edge.fixedEndpoints = true;
     expect(edge.collisionBox.shapes[0]).toBeInstanceOf(SymmetryCurve);
+  });
+});
+
+describe("routed edge labels", () => {
+  it.each([Direction.Left, Direction.Right] as const)("keeps the label size on a short routed segment (%s)", (side) => {
+    const { target, edge } = setup();
+    if (side === Direction.Left) (target.collisionBox.shapes[0] as Rectangle).location.x = -300;
+    edge.graphLayout = "bilateralMindMap";
+    edge.mindMapSide = side;
+    edge.rename("34123423412342\n123123");
+
+    const last = edge.layoutLines!.at(-1)!;
+    const text = edge.textRectangle;
+    expect(edge.getLayoutLabelCenter()).toEqual(last.midPoint());
+    expect(text.height).toBeCloseTo(2 * edge.textFontSize * 1.2);
+    expect(edge.needsLayoutLabelSpace("bilateralMindMap")).toBe(true);
+  });
+
+  it("centers a full-size fishbone label in front of its arrow", () => {
+    const { source, target, edge } = setup();
+    source.getBorderWidth = () => 8;
+    (target.collisionBox.shapes[0] as Rectangle).location.y = 360;
+    edge.graphLayout = "fishbone";
+    edge.fishboneRoute = "spine";
+    edge.rename("23");
+
+    const last = edge.layoutLines!.at(-1)!;
+    expect(edge.textRectangle.height).toBeCloseTo(edge.textFontSize * 1.2);
+    expect(edge.textRectangle.center).toEqual(edge.getLayoutLabelCenter());
+    expect(edge.textRectangle.bottom).toBeLessThan(last.end.y - 9 * edge.edgeWidth);
   });
 });
 

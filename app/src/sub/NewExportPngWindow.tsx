@@ -126,6 +126,7 @@ NewExportPngWindow.open = (type: "selected" | "all") => {
   createSubWindow("NewExportPngWindow", {
     title: `导出 ${type === "selected" ? "选中内容" : "全部内容"} 为 PNG`,
     contextTarget: "activeResourceTab",
+    refreshOnReuse: true,
     children: <NewExportPngWindow />,
     rect: new Rectangle(new Vector(100, 100), new Vector(600, 400)),
   });

@@ -91,24 +91,20 @@ function LatexEditWindowContent({
 LatexEditWindowContent.open = (project: Project, node: LatexNode) => {
   // 在节点上方或鼠标位置弹出
   const mousePos = MouseLocation.clientVector();
-  const win = createSubWindow("LatexEditWindow", {
+  createSubWindow("LatexEditWindow", {
     title: "编辑 LaTeX 公式",
+    reuseKey: `LatexEditWindow:${project.id}:${node.uuid}`,
     rect: new Rectangle(mousePos, new Vector(360, 260)),
     closeWhenClickOutside: false,
     closable: true,
-    children: null, // 先占位，下面再设置（避免循环引用）
-  });
-
-  const tabId = win.id;
-  TabWorkspace.update(tabId, {
-    children: (
+    children: (tab) => (
       <LatexEditWindowContent
         initialLatex={node.latexSource}
         onConfirm={(newLatex: string) => {
           node.updateLatex(newLatex).then(() => {
             project.historyManager.recordStep();
           });
-          void TabWorkspace.close(tabId);
+          void TabWorkspace.close(tab.id);
         }}
       />
     ),

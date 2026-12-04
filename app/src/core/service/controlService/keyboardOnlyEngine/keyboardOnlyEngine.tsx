@@ -76,6 +76,7 @@ export class KeyboardOnlyEngine {
       const selectedNode = this.project.stageManager.getTextNodes().find((node) => node.isSelected);
       if (selectedNode) this.startEditNode(event, selectedNode);
     } else if (event.key === "Escape") {
+      this.project.copyEngine?.cancelCut();
       this.project.keyboardOnlyGraphEngine.createCancel();
       this.project.stageManager.clearSelectAll();
     } else if (event.key === "F2") {

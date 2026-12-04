@@ -42,6 +42,10 @@ export const activeResourceTabAtom = atom(
   (_get, set, tab: ResourceTab | undefined) => set(lastActiveResourceTabAtom, tab),
 );
 
+export type ProjectPanel = "search" | "attachments" | "tags" | "outline" | "references" | "colors" | "background";
+export const projectPanelAtom = atom<{ projectId: string; panel: ProjectPanel; collapsed?: boolean } | null>(null);
+export const aiPanelOpenAtom = atom<boolean | null>(null);
+
 export const isClassroomModeAtom = atom(false);
 // export const isPrivacyModeAtom = atom(false);
 export const nextProjectIdAtom = atom(1);

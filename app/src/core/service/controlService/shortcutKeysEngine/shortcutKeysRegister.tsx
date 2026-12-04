@@ -14,43 +14,40 @@ import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { ReferenceBlockNode } from "@/core/stage/stageObject/entity/ReferenceBlockNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
+import { SvgNode } from "@/core/stage/stageObject/entity/SvgNode";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { TestTab } from "@/core/TestTab";
-import { activeTabAtom, commandPaletteVisibleAtom, isWindowMaxsizedAtom, store, tabsAtom } from "@/state";
+import {
+  activeTabAtom,
+  aiPanelOpenAtom,
+  commandPaletteVisibleAtom,
+  isWindowMaxsizedAtom,
+  store,
+  tabsAtom,
+} from "@/state";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { Image as TauriImage } from "@tauri-apps/api/image";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { writeImage, writeText } from "@tauri-apps/plugin-clipboard-manager";
 // import ColorWindow from "@/sub/ColorWindow";
-import EditUrlNodeLinkWindow from "@/sub/EditUrlNodeLinkWindow";
 import FindWindow from "@/sub/FindWindow";
 // import KeyboardRecentFilesWindow from "@/sub/KeyboardRecentFilesWindow";
-import { LatexNode } from "@/core/stage/stageObject/entity/LatexNode";
 import AIToolsWindow from "@/sub/AIToolsWindow";
-import AttachmentsWindow from "@/sub/AttachmentsWindow";
 import LogicNodePanel from "@/sub/AutoComputeWindow";
-import BackgroundManagerWindow from "@/sub/BackgroundManagerWindow";
 import ColorPaletteWindow from "@/sub/ColorPaletteWindow";
-import ColorWindow, { ColorManagerPanel } from "@/sub/ColorWindow";
+import ColorWindow from "@/sub/ColorWindow";
 import ExportPngWindow from "@/sub/ExportPngWindow";
-import GenerateNodeTree, {
-  GenerateNodeGraph,
-  GenerateNodeMermaid,
-  GenerateNodeTreeByMarkdown,
-} from "@/sub/GenerateNodeWindow";
 import NewExportPngWindow from "@/sub/NewExportPngWindow";
 import OnboardingWindow from "@/sub/OnboardingWindow";
-import OutlineWindow from "@/sub/OutlineWindow";
 import RecentFilesWindow from "@/sub/RecentFilesWindow";
-import ReferencesWindow from "@/sub/ReferencesWindow";
 import SettingsWindow from "@/sub/SettingsWindow";
-import TagWindow from "@/sub/TagWindow";
 import TestWindow from "@/sub/TestWindow";
 import { openTextImportWindow } from "@/sub/TextImportWindow";
 import { Direction } from "@/types/directions";
-import { openBrowserOrFile } from "@/utils/externalOpen";
+import { openBrowserOrFile, openLinkNode } from "@/utils/externalOpen";
+import { imageAsClipboardPng } from "@/core/service/dataManageService/copyEngine/copyEngineImage";
 import { exportImagesToProjectDirectory } from "@/utils/imageExport";
 import { getDeviceId } from "@/utils/otherApi";
 import { isMac } from "@/utils/platform";
@@ -198,6 +195,7 @@ import {
   Package,
   Palette,
   Paperclip,
+  Pencil,
   PenTool,
   PictureInPicture2,
   Play,
@@ -301,6 +299,16 @@ interface KeyBindItem {
 
 const whenAlways: KeyBindWhen = () => true;
 const whenHasProject: KeyBindWhen = (project) => !!project;
+const singleEntity = (project?: Project) => {
+  const selection = project?.stageManager.getSelectedStageObjects();
+  return selection?.length === 1 ? selection[0] : undefined;
+};
+const singleAsset = (project?: Project) => {
+  const entity = singleEntity(project);
+  return entity instanceof ImageNode || entity instanceof SvgNode
+    ? project?.attachments.get(entity.attachmentId)
+    : undefined;
+};
 const whenHasNonDraftProject: KeyBindWhen = (project) => !!project && !project.isDraft;
 const whenKeyboardOnlyOpen: KeyBindWhen = (project) => !!project && project.keyboardOnlyEngine.isOpenning();
 
@@ -374,10 +382,8 @@ const whenKeyboardOnlyOpenWithSelectedTextNodes: KeyBindWhen = (project) =>
   !!project &&
   project.keyboardOnlyEngine.isOpenning() &&
   project.stageManager.getSelectedEntities().some((entity) => entity instanceof TextNode);
-const whenHasFontSizeNodes = (project?: Project) =>
-  !!project &&
-  project.stageManager.getSelectedEntities().some((node) => node instanceof TextNode || node instanceof LatexNode);
-const whenCanAdjustFontSize: KeyBindWhen = (project) => whenKeyboardOnlyOpen(project) && whenHasFontSizeNodes(project);
+const whenHasResizableNodes = (project?: Project) => project?.layoutManager.hasSelectedResizableNodes() ?? false;
+const whenCanResizeNodes: KeyBindWhen = (project) => whenKeyboardOnlyOpen(project) && whenHasResizableNodes(project);
 const whenKeyboardOnlyOpenWithSelectedSections: KeyBindWhen = (project) =>
   !!project &&
   project.keyboardOnlyEngine.isOpenning() &&
@@ -1196,6 +1202,16 @@ export const allKeyBinds: KeyBindItem[] = [
 
   /*------- 编辑/详情 -------*/
   {
+    id: "editCanvasText",
+    defaultKey: "",
+    icon: Pencil,
+    when: (project) => !!project?.copyEngine?.canPaste && singleEntity(project) instanceof TextNode,
+    onPress: (project) => {
+      const node = singleEntity(project);
+      if (node instanceof TextNode) project?.controllerUtils.editTextNode(node);
+    },
+  },
+  {
     id: "editEntityDetails",
     defaultKey: "C-enter",
     icon: PenTool,
@@ -1203,6 +1219,64 @@ export const allKeyBinds: KeyBindItem[] = [
     onPress: (project) => {
       if (!project!.keyboardOnlyEngine.isOpenning()) return;
       project!.controllerUtils.editNodeDetailsByKeyboard();
+    },
+  },
+  {
+    id: "openCanvasLink",
+    defaultKey: "",
+    icon: ExternalLink,
+    when: (project) => singleEntity(project) instanceof UrlNode,
+    onPress: async (project) => {
+      const entity = singleEntity(project);
+      if (project && entity instanceof UrlNode) await openLinkNode(entity, project);
+    },
+  },
+  {
+    id: "copyCanvasLink",
+    defaultKey: "",
+    icon: Clipboard,
+    when: (project) => singleEntity(project) instanceof UrlNode,
+    onPress: async (project) => {
+      const entity = singleEntity(project);
+      if (!(entity instanceof UrlNode)) return;
+      try {
+        await writeText(entity.url);
+      } catch (error) {
+        toast.error(i18next.t("clipboard:copyFailed"), { description: String(error) });
+      }
+    },
+  },
+  {
+    id: "copyCanvasAsset",
+    defaultKey: "",
+    icon: Clipboard,
+    when: (project) => !!singleAsset(project),
+    onPress: async (project) => {
+      const blob = singleAsset(project);
+      if (!blob) return;
+      try {
+        if (singleEntity(project) instanceof SvgNode) await writeText(await blob.text());
+        else await writeImage(await TauriImage.fromBytes(await (await imageAsClipboardPng(blob)).arrayBuffer()));
+      } catch (error) {
+        toast.error(i18next.t("clipboard:copyFailed"), { description: String(error) });
+      }
+    },
+  },
+  {
+    id: "saveCanvasAsset",
+    defaultKey: "",
+    icon: Save,
+    when: (project) => !!singleAsset(project),
+    onPress: async (project) => {
+      const blob = singleAsset(project);
+      if (!blob) return;
+      const extension = (await import("mime")).default.getExtension(blob.type) || "png";
+      try {
+        const path = await save({ defaultPath: `image.${extension}` });
+        if (path) await writeFile(path, new Uint8Array(await blob.arrayBuffer()));
+      } catch (error) {
+        toast.error(i18next.t("clipboard:saveFailed"), { description: String(error) });
+      }
     },
   },
   {
@@ -1216,9 +1290,9 @@ export const allKeyBinds: KeyBindItem[] = [
         .getSelectedEntities()
         .filter((entity): entity is UrlNode => entity instanceof UrlNode);
       if (urlNodes.length === 0) return;
-      EditUrlNodeLinkWindow.open(urlNodes[0].url, (newUrl) => {
-        urlNodes[0].url = newUrl;
-      });
+      const [node] = urlNodes;
+      if (!project.copyEngine.canPaste || project.sectionMethods.isObjectBeLockedBySection(node)) return;
+      project.emit("edit-link-node", node, true);
     },
   },
 
@@ -1325,25 +1399,29 @@ export const allKeyBinds: KeyBindItem[] = [
     id: "clickTagPanelButton",
     defaultKey: "S-@",
     icon: Tag,
-    when: whenAlways,
-    onPress: () => TagWindow.open(),
+    when: whenHasProject,
+    onPress: (project) => {
+      if (project) TabWorkspace.showProjectPanel(project.id, "tags");
+    },
   },
   {
     id: "openOutlineWindow",
     defaultKey: "C-S-o",
     icon: ListTree,
-    when: whenAlways,
-    onPress: () => OutlineWindow.open(),
+    when: whenHasProject,
+    onPress: (project) => {
+      if (project) TabWorkspace.showProjectPanel(project.id, "outline");
+    },
   },
   {
     id: "switchActiveProject",
     defaultKey: "C-tab",
     icon: Layers,
-    when: whenHasProject,
+    when: whenAlways,
     onPress: () => {
       //
 
-      const tabs = store.get(tabsAtom);
+      const tabs = store.get(tabsAtom).filter((tab) => !tab.closing);
       if (tabs.length <= 1) {
         toast.error("至少打开两个标签页才能切换");
         return;
@@ -1358,9 +1436,9 @@ export const allKeyBinds: KeyBindItem[] = [
     id: "switchActiveProjectReversed",
     defaultKey: "C-S-tab",
     icon: Layers,
-    when: whenHasProject,
+    when: whenAlways,
     onPress: () => {
-      const tabs = store.get(tabsAtom);
+      const tabs = store.get(tabsAtom).filter((tab) => !tab.closing);
       if (tabs.length <= 1) {
         toast.error("至少打开两个标签页才能切换");
         return;
@@ -1526,9 +1604,18 @@ export const allKeyBinds: KeyBindItem[] = [
         toast.warning("只能导出一个选中物体的链接，请只选中一个物体");
         return;
       }
-      await exportDeepLinkWithDialog(project, "当前选中物体的 prg 协议链接如下。", (activeProject) =>
-        createSelectedEntityDeepLink(activeProject),
-      );
+      if (project.isDraft) {
+        toast.warning(i18next.t("clipboard:saveBeforeCopyNodeLink"));
+        return;
+      }
+      const link = createSelectedEntityDeepLink(project);
+      if (!link) return;
+      try {
+        await writeText(link);
+        toast.success(i18next.t("clipboard:nodeLinkCopied"));
+      } catch (error) {
+        toast.error(i18next.t("clipboard:copyFailed"), { description: String(error) });
+      }
     },
   },
   {
@@ -1698,28 +1785,41 @@ export const allKeyBinds: KeyBindItem[] = [
     id: "copy",
     defaultKey: "C-c",
     icon: Copy,
-    when: whenKeyboardOnlyOpenWithSelectedStageObjects,
-    onPress: (project) => {
-      if (!project!.keyboardOnlyEngine.isOpenning()) return;
-      project!.copyEngine.copy();
-    },
+    isRepeatable: false,
+    when: (project) => !!project?.stageManager.getSelectedEntities().length,
+    onPress: (project) => project?.copyEngine.copy(),
+  },
+  {
+    id: "cut",
+    defaultKey: "C-x",
+    icon: Scissors,
+    isRepeatable: false,
+    when: (project) => !!project?.copyEngine?.canCut,
+    onPress: (project) => project?.copyEngine.cut(),
   },
   {
     id: "paste",
     defaultKey: "C-v",
     icon: Clipboard,
-    when: whenKeyboardOnlyOpen,
-    onPress: (project) => {
-      if (!project!.keyboardOnlyEngine.isOpenning()) return;
-      project!.copyEngine.paste();
-    },
+    isRepeatable: false,
+    when: (project) => !!project?.copyEngine.canPaste,
+    onPress: (project) => project?.copyEngine.paste(),
+  },
+  {
+    id: "pastePlainText",
+    defaultKey: "C-S-v",
+    icon: Clipboard,
+    isRepeatable: false,
+    when: (project) => !!project?.copyEngine.canPaste,
+    onPress: (project) => project?.copyEngine.paste("text"),
   },
   {
     id: "pasteWithOriginLocation",
-    defaultKey: "C-S-v",
+    defaultKey: "",
     icon: Clipboard,
-    when: whenAlways,
-    onPress: () => toast("todo"),
+    isRepeatable: false,
+    when: (project) => !!project?.copyEngine.canPaste,
+    onPress: (project) => project?.copyEngine.paste("origin"),
   },
   {
     id: "changeTagBySelected",
@@ -3221,40 +3321,40 @@ export const allKeyBinds: KeyBindItem[] = [
     },
   },
 
-  /*------- 字体大小调整 -------*/
+  /*------- 节点缩放 -------*/
   {
     id: "decreaseFontSize",
     defaultKey: "-",
     icon: Shrink,
     isToggle: true,
-    when: whenCanAdjustFontSize,
-    toolbarWhen: whenHasFontSizeNodes,
-    onPress: (project) => project?.layoutManager.adjustSelectedFontSize(false),
+    when: whenCanResizeNodes,
+    toolbarWhen: whenHasResizableNodes,
+    onPress: (project) => project?.layoutManager.resizeSelectedNodes(false),
   },
   {
     id: "increaseFontSize",
     defaultKey: "=",
     icon: Expand,
     isToggle: true,
-    when: whenCanAdjustFontSize,
-    toolbarWhen: whenHasFontSizeNodes,
-    onPress: (project) => project?.layoutManager.adjustSelectedFontSize(true),
+    when: whenCanResizeNodes,
+    toolbarWhen: whenHasResizableNodes,
+    onPress: (project) => project?.layoutManager.resizeSelectedNodes(true),
   },
   {
     id: "decreaseFontSizeAndSpacing",
     defaultKey: "C--",
     icon: Shrink,
-    when: whenCanAdjustFontSize,
-    toolbarWhen: whenHasFontSizeNodes,
-    onPress: (project) => project?.layoutManager.adjustSelectedFontSize(false, true),
+    when: whenCanResizeNodes,
+    toolbarWhen: whenHasResizableNodes,
+    onPress: (project) => project?.layoutManager.resizeSelectedNodes(false, true),
   },
   {
     id: "increaseFontSizeAndSpacing",
     defaultKey: "C-=",
     icon: Expand,
-    when: whenCanAdjustFontSize,
-    toolbarWhen: whenHasFontSizeNodes,
-    onPress: (project) => project?.layoutManager.adjustSelectedFontSize(true, true),
+    when: whenCanResizeNodes,
+    toolbarWhen: whenHasResizableNodes,
+    onPress: (project) => project?.layoutManager.resizeSelectedNodes(true, true),
   },
 
   /*------- 节点相关 -------*/
@@ -3598,18 +3698,17 @@ export const allKeyBinds: KeyBindItem[] = [
     defaultKey: "",
     icon: Paperclip,
     when: whenHasProject,
-    onPress: () => {
-      AttachmentsWindow.open();
+    onPress: (project) => {
+      if (project) TabWorkspace.showProjectPanel(project.id, "attachments");
     },
   },
   {
     id: "openReferencesWindow",
     defaultKey: "",
     icon: Link,
-    when: whenHasNonDraftProject,
+    when: whenHasProject,
     onPress: (project) => {
-      if (!project || project.isDraft) return;
-      ReferencesWindow.open(project.uri);
+      if (project) TabWorkspace.showProjectPanel(project.id, "references");
     },
   },
   {
@@ -3617,8 +3716,8 @@ export const allKeyBinds: KeyBindItem[] = [
     defaultKey: "",
     icon: Palette,
     when: whenHasProject,
-    onPress: () => {
-      ColorManagerPanel.open();
+    onPress: (project) => {
+      if (project) TabWorkspace.showProjectPanel(project.id, "colors");
     },
   },
   {
@@ -3626,8 +3725,8 @@ export const allKeyBinds: KeyBindItem[] = [
     defaultKey: "",
     icon: Images,
     when: whenHasProject,
-    onPress: () => {
-      BackgroundManagerWindow.open();
+    onPress: (project) => {
+      if (project) TabWorkspace.showProjectPanel(project.id, "background");
     },
   },
   // ===================== 仅作为 sub 菜单的「触发器」存在 =====================
@@ -3803,37 +3902,29 @@ export const allKeyBinds: KeyBindItem[] = [
     id: "generateNodeTreeByText",
     defaultKey: "",
     icon: Network,
-    when: whenHasProject,
-    onPress: () => {
-      GenerateNodeTree.open();
-    },
+    when: (project) => !!project?.copyEngine.canPaste,
+    onPress: (project) => project?.copyEngine.paste("tree"),
   },
   {
     id: "generateNodeTreeByMarkdown",
     defaultKey: "",
     icon: Network,
-    when: whenHasProject,
-    onPress: () => {
-      GenerateNodeTreeByMarkdown.open();
-    },
+    when: (project) => !!project?.copyEngine.canPaste,
+    onPress: (project) => project?.copyEngine.paste("markdown"),
   },
   {
     id: "generateNodeGraphByText",
     defaultKey: "",
     icon: GitCompareArrows,
-    when: whenHasProject,
-    onPress: () => {
-      GenerateNodeGraph.open();
-    },
+    when: (project) => !!project?.copyEngine.canPaste,
+    onPress: (project) => project?.copyEngine.paste("graph"),
   },
   {
     id: "generateNodeMermaidByText",
     defaultKey: "",
     icon: GitCompareArrows,
-    when: whenHasProject,
-    onPress: () => {
-      GenerateNodeMermaid.open();
-    },
+    when: (project) => !!project?.copyEngine.canPaste,
+    onPress: (project) => project?.copyEngine.paste("mermaid"),
   },
   {
     id: "openLogicNodePanel",
@@ -3976,10 +4067,7 @@ export const allKeyBinds: KeyBindItem[] = [
     defaultKey: "",
     icon: ExternalLink,
     when: whenHasProject,
-    onPress: async () => {
-      const { default: AIWindow } = await import("@/sub/AIWindow");
-      AIWindow.open();
-    },
+    onPress: () => store.set(aiPanelOpenAtom, true),
   },
   {
     id: "openAITools",

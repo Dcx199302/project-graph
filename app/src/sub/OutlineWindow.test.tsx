@@ -20,9 +20,6 @@ vi.mock("@/state", () => ({ activeResourceTabAtom: {} }));
 vi.mock("jotai", () => ({ useAtom: () => [state.project] }));
 vi.mock("@/core/subWindowOpen", () => ({}));
 vi.mock("@/core/stage/stageObject/abstract/Association", () => ({ ConnectableAssociation: class {} }));
-vi.mock("@/core/service/feedbackService/effectEngine/concrete/RectangleFadeEffect", () => ({
-  RectangleFadeEffect: class {},
-}));
 vi.mock("@/core/algorithm/graphStructureAnalysis", () => ({
   analyzeGraphStructures: (nodes: { uuid: string; text: string }[]) =>
     nodes.map((node) => ({
@@ -37,7 +34,7 @@ vi.mock("@/core/algorithm/graphStructureAnalysis", () => ({
     })),
 }));
 
-it("searches group paths, distinguishes locating from selecting, and refreshes after undo", async () => {
+it("shows statistics in the footer, selects from the row, and searches hidden group paths", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let refresh: FrameRequestCallback | undefined;
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
@@ -63,8 +60,6 @@ it("searches group paths, distinguishes locating from selecting, and refreshes a
     contentSearch: { getStageObjectText: (node: { text: string }) => node.text },
     controller: { resetCountdownTimer: vi.fn() },
     camera: { resetByRectangle },
-    effects: { addEffect: vi.fn() },
-    stageStyleManager: { currentStyle: {} },
   });
   state.project = project;
   const zh_CN = parse(readFileSync(resolve(import.meta.dirname, "../locales/zh_CN.yml"), "utf8"));
@@ -81,22 +76,26 @@ it("searches group paths, distinguishes locating from selecting, and refreshes a
         </I18nextProvider>,
       ),
     );
-    expect(container.textContent).toContain("2 个结构");
+    const footer = container.querySelector("footer")!;
+    expect(footer.textContent).toContain("2 个结构");
+    expect(footer.querySelector('[aria-label="刷新大纲"]')).toBeTruthy();
+    expect(container.textContent).not.toContain("路由");
+    expect(container.textContent).not.toContain("部署");
     const search = container.querySelector("input")!;
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     act(() => {
       setValue.call(search, "路由 生产");
       search.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(container.textContent).toContain("1 个结构");
-    expect(container.textContent).not.toContain("部署");
-    act(() => container.querySelector<HTMLButtonElement>('button[title="生产构建优化"]')!.click());
+    expect(footer.textContent).toContain("1 个结构");
+    expect(container.querySelectorAll("li button")).toHaveLength(1);
+    const row = container.querySelector<HTMLButtonElement>("li button")!;
+    act(() => row.click());
     expect(resetByRectangle).toHaveBeenCalledExactlyOnceWith(bounds);
-    expect(clearSelectAll).not.toHaveBeenCalled();
-    expect(selected.isSelected).toBe(false);
-    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="选中 生产构建优化"]')!.click());
+    expect(row.getAttribute("aria-current")).toBe("true");
     expect(clearSelectAll).toHaveBeenCalledOnce();
     expect(selected.isSelected).toBe(true);
+    expect(other.isSelected).toBe(false);
 
     selected.text = "还原后的标题";
     act(() => {

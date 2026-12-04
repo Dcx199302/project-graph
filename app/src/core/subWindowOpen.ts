@@ -46,9 +46,17 @@ export function resolveSubWindowOpenOptions(windowId: SubWindowId): Pick<Compone
 export function createSubWindow(windowId: SubWindowId, options: ComponentTabOptions): ComponentTab {
   const openOptions = resolveSubWindowOpenOptions(windowId);
   const docked = openOptions.layout === "docked";
+  const independent =
+    windowId === "FormWindow" ||
+    windowId === "AutoCompleteWindow" ||
+    windowId === "LittleTagWindow" ||
+    windowId === "SectionReferencePanel" ||
+    windowId === "LatexEditWindow" ||
+    windowId === "TestWindow";
   return TabWorkspace.create({
     ...options,
     ...openOptions,
+    reuseKey: options.reuseKey ?? (independent ? undefined : windowId),
     canDock: docked ? true : options.canDock,
     closeWhenClickOutside: docked ? false : options.closeWhenClickOutside,
     closeWhenClickInside: docked ? false : options.closeWhenClickInside,

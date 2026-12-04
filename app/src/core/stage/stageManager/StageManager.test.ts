@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Color, Vector } from "@graphif/data-structures";
 import { Line, Rectangle } from "@graphif/shapes";
+import { EventEmitter } from "events";
+import i18next from "i18next";
+import { isContextActionVisible } from "@/components/context-menu-content";
 
 vi.mock("@/core/Project", () => ({
   Project: class Project {},
@@ -20,13 +23,17 @@ vi.mock("@/core/service/feedbackService/SoundService", () => ({
     play: { associationAdjustSoundFile: vi.fn(), treeGenerateDeepSoundFile: vi.fn(), connectLineStart: vi.fn() },
   },
 }));
-vi.mock("@/core/stage/stageObject/entity/ReferenceBlockNode", () => ({ ReferenceBlockNode: class {} }));
+vi.mock("@/core/service/dataGenerateService/generateScreenshot", () => ({ GenerateScreenshot: {} }));
 vi.mock("@/utils/platform", () => ({ isMac: false }));
 vi.mock("@/utils/font", () => ({
   getMultiLineTextSize: (text: string) => new Vector(Math.max(20, text.length * 10), text.split("\n").length * 20),
   getTextSize: () => new Vector(20, 20),
 }));
-vi.mock("sonner", () => ({ toast: vi.fn() }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), warning: vi.fn() }) }));
+vi.mock("@/core/service/dataManageService/copyEngine/systemClipboard", () => ({
+  readStageClipboard: vi.fn(),
+  writeStageClipboard: vi.fn(),
+}));
 
 import { StageManager } from "./StageManager";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
@@ -36,8 +43,10 @@ import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { PenStroke } from "@/core/stage/stageObject/entity/PenStroke";
+import { ReferenceBlockNode } from "@/core/stage/stageObject/entity/ReferenceBlockNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
+import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
 import type { Project } from "@/core/Project";
 import { LayoutManager } from "./concreteMethods/LayoutManager";
 import { NodeAdder } from "./concreteMethods/StageNodeAdder";
@@ -45,6 +54,7 @@ import { DeleteManager } from "./concreteMethods/StageDeleteManager";
 import { EntityMoveManager } from "./concreteMethods/StageEntityMoveManager";
 import { SectionInOutManager } from "./concreteMethods/StageSectionInOutManager";
 import { SectionPackManager } from "./concreteMethods/StageSectionPackManager";
+import { StageObjectColorManager } from "./concreteMethods/StageObjectColorManager";
 import { Direction } from "@/types/directions";
 import { HistoryManager } from "./StageHistoryManager";
 import { NodeConnector } from "./concreteMethods/StageNodeConnector";
@@ -64,11 +74,18 @@ import { StraightEdgeRenderer } from "@/core/render/canvas2d/entityRenderer/edge
 import { SectionRenderer } from "@/core/render/canvas2d/entityRenderer/section/SectionRenderer";
 import { TreeImporter } from "@/core/service/dataGenerateService/stageImportEngine/TreeImporter";
 import { ControllerNodeConnectionClass } from "@/core/service/controlService/controller/concrete/ControllerNodeConnection";
+import { ControllerContextMenuClass } from "@/core/service/controlService/controller/concrete/ControllerContextMenu";
 import { AICanvasActivity } from "@/core/service/dataManageService/aiEngine/AICanvasActivity";
 import { AIObjectReferenceRegistry } from "@/core/service/dataManageService/aiEngine/AIObjectReferenceRegistry";
 import { createBuiltInToolAgentTools } from "@/core/service/dataManageService/aiEngine/BuiltInToolAgentAdapter";
 import { analyzeGraphStructures } from "@/core/algorithm/graphStructureAnalysis";
 import { RectangleTransformEffect } from "@/core/service/feedbackService/effectEngine/concrete/RectangleTransformEffect";
+import { CopyEngine, type PasteAdjustment } from "@/core/service/dataManageService/copyEngine/copyEngine";
+import { createSelectedEntityDeepLink } from "@/core/service/dataFileService/DeepLinkHandler";
+import { readStageClipboard, writeStageClipboard } from "@/core/service/dataManageService/copyEngine/systemClipboard";
+import { VirtualClipboard } from "@/core/service/dataManageService/copyEngine/VirtualClipboard";
+import { StageImport } from "@/core/service/dataGenerateService/stageImportEngine/stageImportEngine";
+import { activeTabAtom, store } from "@/state";
 
 function createStageManager(stage: object[]) {
   return new StageManager({ stage } as never);
@@ -669,6 +686,649 @@ function createProjectWithHistory() {
   return project;
 }
 
+describe("canvas clipboard", () => {
+  function clipboardProject() {
+    const project = createProjectWithHistory();
+    const events = new EventEmitter();
+    Object.assign(project, {
+      uri: {},
+      isDraft: true,
+      camera: { currentScale: 1 },
+      keyboardOnlyEngine: { isOpenning: () => true },
+      autoAlign: { autoLayoutSelectedFastTreeMode: vi.fn() },
+      attachments: new Map<string, Blob>(),
+      addAttachment(blob: Blob, id = crypto.randomUUID()) {
+        project.attachments.set(id, blob);
+        return id;
+      },
+      loop: vi.fn(),
+      on: events.on.bind(events),
+      off: events.off.bind(events),
+      emit: events.emit.bind(events),
+    });
+    project.stageImport = new StageImport(project);
+    project.nodeAdder = new NodeAdder(project);
+    project.copyEngine = new CopyEngine(project);
+    project.historyManager = new HistoryManager(project);
+    return project;
+  }
+
+  function activate(project: Project) {
+    store.set(activeTabAtom, project);
+  }
+
+  beforeEach(() => {
+    vi.mocked(writeStageClipboard).mockImplementation(async (copy) => VirtualClipboard.replace(copy));
+    vi.mocked(readStageClipboard).mockImplementation(async () => VirtualClipboard.copy ?? { items: [], files: [] });
+  });
+
+  afterEach(() => {
+    VirtualClipboard.replace();
+    vi.mocked(readStageClipboard).mockReset();
+    vi.mocked(writeStageClipboard).mockReset();
+    vi.unstubAllGlobals();
+    store.set(activeTabAtom, undefined);
+  });
+
+  it("keeps a cut group on the source until it is pasted into another project", async () => {
+    const source = clipboardProject();
+    const target = clipboardProject();
+    const first = new TextNode(source, { text: "First" });
+    const second = new TextNode(source, { text: "Second" });
+    const group = new Section(source, { text: "Group", children: [first, second] });
+    const edge = lineEdge([first, second]);
+    const keep = new TextNode(source, { text: "Keep" });
+    source.stage.push(group, first, second, edge, keep);
+    source.stageManager.updateReferences();
+    source.historyManager.recordStep();
+    group.isSelected = true;
+
+    expect(source.copyEngine.canCut).toBe(true);
+    await source.copyEngine.cut();
+    expect(source.stage).toEqual([group, first, second, edge, keep]);
+    expect(source.copyEngine.pendingCutRoots).toEqual([group]);
+    expect(source.historyManager.commitRevision).toBe(1);
+
+    activate(target);
+    await target.copyEngine.paste("smart", new Vector(60, 60));
+    const [pastedGroup] = target.stageManager.getSections();
+    const [pastedFirst, pastedSecond] = target.stageManager.getTextNodes();
+    expect(pastedGroup.children).toEqual([pastedFirst, pastedSecond]);
+    expect(target.stageManager.getLineEdges()[0].associationList).toEqual([pastedFirst, pastedSecond]);
+    expect(source.stage).toEqual([keep]);
+    expect(source.copyEngine.pendingCutRoots).toEqual([]);
+    expect(source.historyManager.commitRevision).toBe(2);
+    await target.copyEngine.paste("smart", new Vector(60, 60));
+    expect(target.stage).toHaveLength(4);
+
+    source.historyManager.undo();
+    expect(source.stageManager.getSections()[0].children.map((node) => (node as TextNode).text)).toEqual([
+      "First",
+      "Second",
+    ]);
+    expect(source.stageManager.getLineEdges()).toHaveLength(1);
+    source.copyEngine.dispose();
+    target.copyEngine.dispose();
+  });
+
+  it("moves the original group into another group with its external edge in one undo step", async () => {
+    const project = clipboardProject();
+    const node = new TextNode(project, { text: "Move" });
+    const group = new Section(project, { text: "Group", children: [node] });
+    const outside = new TextNode(project, { text: "Outside" });
+    outside.moveTo(new Vector(500, 500));
+    const target = new Section(project, { text: "Target", children: [outside] });
+    const edge = lineEdge([node, outside]);
+    project.stage.push(group, node, target, outside, edge);
+    project.stageManager.updateReferences();
+    project.historyManager.recordStep();
+    const originalPosition = group.rectangle.leftTop;
+    const originalNodePosition = node.rectangle.leftTop;
+    const anchor = outside.rectangle.center;
+    group.isSelected = node.isSelected = true;
+    await project.copyEngine.cut();
+
+    activate(project);
+    await project.copyEngine.paste("smart", anchor);
+    expect(target.children).toContain(group);
+    expect(project.stageManager.getLineEdges()).toEqual([edge]);
+    expect(edge.associationList).toEqual([node, outside]);
+    expect(group.rectangle.leftTop).toEqual(anchor);
+    expect(node.rectangle.leftTop).toEqual(originalNodePosition.add(anchor.subtract(originalPosition)));
+    expect(project.historyManager.commitRevision).toBe(2);
+    project.historyManager.undo();
+    const restoredGroup = project.stageManager.getSections().find((section) => section.uuid === group.uuid)!;
+    expect(restoredGroup.parentSection).toBeNull();
+    expect(restoredGroup.rectangle.leftTop).toEqual(originalPosition);
+    project.copyEngine.dispose();
+  });
+
+  it("keeps a cut pending if the target fails to restore it, then moves it on retry", async () => {
+    const source = clipboardProject();
+    const target = clipboardProject();
+    const attachmentId = source.addAttachment(new Blob(["image"], { type: "image/png" }));
+    const image = new ImageNode(source, { attachmentId });
+    const group = new Section(source, { children: [image] });
+    source.stage.push(group, image);
+    source.stageManager.updateReferences();
+    group.isSelected = true;
+    await source.copyEngine.cut();
+    vi.spyOn(target, "addAttachment").mockImplementationOnce(() => {
+      throw new Error("Cannot store attachment");
+    });
+
+    activate(target);
+    const anchor = new Vector(60, 60);
+    await target.copyEngine.paste("smart", anchor);
+    expect(target.stage).toEqual([]);
+    expect(source.stage).toEqual([group, image]);
+    expect(source.copyEngine.pendingCutRoots).toEqual([group]);
+    await target.copyEngine.paste("smart", anchor);
+    expect(target.stage).toHaveLength(2);
+    expect(target.stageManager.getSections()[0].rectangle.leftTop).toEqual(anchor);
+    expect(source.stage).toEqual([]);
+  });
+
+  it.each([true, false])(
+    "moves a reference block only with its preview attachment (available=%s)",
+    async (available) => {
+      vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ width: 20, height: 10 }));
+      const source = clipboardProject();
+      const target = clipboardProject();
+      const preview = new Blob(["preview"], { type: "image/png" });
+      const attachmentId = available ? source.addAttachment(preview) : "missing";
+      const reference = new ReferenceBlockNode(source, { attachmentId, fileName: "reference.prg" });
+      if (available) await vi.waitFor(() => expect(reference.state).toBe("success"));
+      source.stageManager.add(reference);
+      reference.isSelected = true;
+      await source.copyEngine.cut();
+      expect(source.copyEngine.pendingCutRoots).toEqual([reference]);
+
+      activate(target);
+      await target.copyEngine.paste("smart", new Vector(60, 60));
+
+      if (available) {
+        const [pasted] = target.stage as ReferenceBlockNode[];
+        expect(pasted).toBeInstanceOf(ReferenceBlockNode);
+        expect(pasted.attachmentId).not.toBe(attachmentId);
+        expect(target.attachments.get(pasted.attachmentId)).toBe(preview);
+        expect(pasted.state).toBe("success");
+        expect(source.stage).toEqual([]);
+      } else {
+        expect(target.stage).toEqual([]);
+        expect(source.stage).toEqual([reference]);
+      }
+    },
+  );
+
+  it("cancels a pending cut without moving or duplicating the original", async () => {
+    const project = clipboardProject();
+    const node = new TextNode(project, { text: "Keep" });
+    project.stageManager.add(node);
+    project.historyManager.recordStep();
+    node.isSelected = true;
+    await project.copyEngine.cut();
+    expect(project.copyEngine.pendingCutRoots).toEqual([node]);
+    project.copyEngine.cancelCut();
+
+    activate(project);
+    await project.copyEngine.paste("smart", new Vector(100, 100));
+    expect(project.stage).toEqual([node]);
+    expect(project.copyEngine.pendingCutRoots).toEqual([]);
+    expect(project.historyManager.commitRevision).toBe(1);
+  });
+
+  it("does not replace an edited source node with its old cut snapshot", async () => {
+    const project = clipboardProject();
+    const target = clipboardProject();
+    const node = new TextNode(project, { text: "Original" });
+    project.stageManager.add(node);
+    node.isSelected = true;
+    await project.copyEngine.cut();
+    node.text = "Edited";
+    project.historyManager.recordStep();
+
+    activate(target);
+    await target.copyEngine.paste("smart", new Vector(100, 100));
+    expect(project.stage).toEqual([node]);
+    expect(node.text).toBe("Edited");
+    expect(project.copyEngine.pendingCutRoots).toEqual([]);
+    expect(target.stage).toEqual([]);
+  });
+
+  it("keeps the source nodes when the clipboard write fails", async () => {
+    const project = clipboardProject();
+    const node = new TextNode(project, { text: "Keep" });
+    project.stageManager.add(node);
+    project.historyManager.recordStep();
+    node.isSelected = true;
+    vi.mocked(writeStageClipboard).mockRejectedValueOnce(new Error("Clipboard unavailable"));
+    await project.copyEngine.cut();
+    expect(project.stage).toEqual([node]);
+    expect(project.copyEngine.pendingCutRoots).toEqual([]);
+    expect(project.historyManager.commitRevision).toBe(1);
+    project.copyEngine.dispose();
+  });
+
+  it("leaves the edited source in place if the canvas changes while the clipboard is being written", async () => {
+    const project = clipboardProject();
+    const node = new TextNode(project, { text: "Original" });
+    project.stageManager.add(node);
+    project.historyManager.recordStep();
+    node.isSelected = true;
+    const write = Promise.withResolvers<void>();
+    vi.mocked(writeStageClipboard).mockImplementationOnce(async (copy) => {
+      await write.promise;
+      VirtualClipboard.replace(copy);
+    });
+
+    const cut = project.copyEngine.cut();
+    await vi.waitFor(() => expect(writeStageClipboard).toHaveBeenCalledOnce());
+    node.text = "Edited";
+    project.historyManager.recordStep();
+    write.resolve();
+    await cut;
+    expect(project.stage).toEqual([node]);
+    expect(project.copyEngine.pendingCutRoots).toEqual([]);
+    expect(node.text).toBe("Edited");
+    expect(project.historyManager.commitRevision).toBe(2);
+    project.copyEngine.dispose();
+  });
+
+  it("keeps a group containing locked nodes and cuts only editable selected nodes", async () => {
+    const project = clipboardProject();
+    const locked = new Section(project, { text: "Locked", locked: true });
+    const group = new Section(project, { text: "Group", children: [locked] });
+    const other = new TextNode(project, { text: "Cut" });
+    project.stage.push(group, locked, other);
+    project.stageManager.updateReferences();
+    project.historyManager.recordStep();
+    group.isSelected = true;
+    expect(project.copyEngine.canCut).toBe(false);
+    other.isSelected = true;
+    await project.copyEngine.cut();
+    expect(project.copyEngine.pendingCutRoots).toEqual([other]);
+    const target = clipboardProject();
+    activate(target);
+    await target.copyEngine.paste("smart", new Vector(100, 100));
+    expect(project.stage).toEqual([group, locked]);
+    expect(group.children).toEqual([locked]);
+    project.copyEngine.dispose();
+  });
+
+  it("pastes a fresh graph with restored attachments and references into another project repeatedly", async () => {
+    const source = clipboardProject();
+    const target = clipboardProject();
+    const attachmentId = source.addAttachment(new Blob(["image"], { type: "image/png" }));
+    const image = new ImageNode(source, {
+      attachmentId,
+      scale: 0.5,
+      collisionBox: new CollisionBox([new Rectangle(Vector.getZero(), new Vector(50, 40))]),
+    });
+    const label = new TextNode(source, { text: "Example", color: Color.Blue });
+    label.moveTo(new Vector(200, 0));
+    const group = new Section(source, { children: [image, label] });
+    const edge = lineEdge([image, label]);
+    source.stage.push(group, image, label, edge);
+    source.stageManager.updateReferences();
+    group.isSelected = true;
+    await source.copyEngine.copy();
+    const copy = vi.mocked(writeStageClipboard).mock.calls[0][0];
+    vi.mocked(readStageClipboard).mockResolvedValue(copy);
+    activate(target);
+
+    const anchor = new Vector(800, 600);
+    await target.copyEngine.paste("smart", anchor);
+    const [firstGroup] = target.stageManager.getSections();
+    const [firstImage] = target.stageManager.getImageNodes();
+    const [firstLabel] = target.stageManager.getTextNodes();
+    expect(firstGroup.children).toEqual([firstImage, firstLabel]);
+    expect(firstGroup.uuid).not.toBe(group.uuid);
+    expect(firstGroup.rectangle.leftTop).toEqual(anchor);
+    expect(firstImage.attachmentId).not.toBe(attachmentId);
+    expect(await target.attachments.get(firstImage.attachmentId)?.text()).toBe("image");
+    expect(firstImage.scale).toBe(0.5);
+    expect(firstLabel.color).toEqual(Color.Blue);
+    expect(target.stageManager.getLineEdges()[0].associationList).toEqual([firstImage, firstLabel]);
+
+    await target.copyEngine.paste("smart", anchor);
+    const [, secondGroup] = target.stageManager.getSections();
+    expect(secondGroup.uuid).not.toBe(firstGroup.uuid);
+    expect(secondGroup.rectangle.leftTop).toEqual(anchor.add(Vector.same(24)));
+    target.historyManager.undo();
+    expect(target.stageManager.getSections()).toHaveLength(1);
+    target.historyManager.redo();
+    expect(target.stageManager.getSections()).toHaveLength(2);
+    source.copyEngine.dispose();
+    target.copyEngine.dispose();
+  });
+
+  it("replaces a structured paste with its exact original text as an undoable operation", async () => {
+    const project = clipboardProject();
+    activate(project);
+    const text = "# Parent\n\n## Child\n\nNotes";
+    vi.mocked(readStageClipboard).mockResolvedValue({ items: [{ text }], files: [] });
+    let adjustment: PasteAdjustment | undefined;
+    project.on("paste-adjustment", (next) => {
+      adjustment = next;
+    });
+    await project.copyEngine.paste("smart", new Vector(100, 100));
+    expect(project.stageManager.getTextNodes().map((node) => node.text)).toEqual(["Parent", "Child"]);
+    expect(project.stageManager.getLineEdges()).toHaveLength(1);
+    expect(adjustment?.choices).toContain("text");
+
+    adjustment?.apply("text");
+    expect(project.stageManager.getTextNodes().map((node) => node.text)).toEqual([text]);
+    expect(project.stageManager.getLineEdges()).toHaveLength(0);
+    project.historyManager.undo();
+    expect(project.stageManager.getTextNodes()).toHaveLength(2);
+    project.historyManager.undo();
+    expect(project.stage).toHaveLength(0);
+    project.copyEngine.dispose();
+  });
+
+  it("adds plain text to the editable group at the captured paste location", async () => {
+    const project = clipboardProject();
+    const background = new TextNode(project, { text: "existing" });
+    background.moveTo(new Vector(200, 200));
+    const group = new Section(project, { children: [background] });
+    project.stage.push(group, background);
+    project.stageManager.updateReferences();
+    project.historyManager.recordStep();
+    activate(project);
+    const text = "https://example.com";
+    vi.mocked(readStageClipboard).mockResolvedValue({ items: [{ text }], files: [] });
+    await project.copyEngine.paste("text", background.rectangle.center);
+    const pasted = project.stageManager.getTextNodes().find((node) => node.text === text);
+    expect(pasted?.parentSection).toBe(group);
+    expect(pasted?.isSelected).toBe(true);
+    project.copyEngine.dispose();
+  });
+
+  it("pastes a titled jump link directly as a card and preserves it through history", async () => {
+    const project = clipboardProject();
+    activate(project);
+    const adjustment = vi.fn();
+    project.on("paste-adjustment", adjustment);
+    const url = "prg://open?path=/tmp/Ideas.prg&target=details";
+    vi.mocked(readStageClipboard).mockResolvedValue({ items: [{ text: `[Details](${url})` }], files: [] });
+    const anchor = new Vector(100, 200);
+    await project.copyEngine.paste("smart", anchor);
+
+    const [node] = project.stageManager.getUrlNodes();
+    expect(node.cardTitle).toBe("Details");
+    expect(node.url).toBe(url);
+    expect(node.rectangle).toEqual(new Rectangle(anchor, new Vector(108, 72)));
+    expect(adjustment.mock.calls.every(([value]) => value === undefined)).toBe(true);
+    project.historyManager.undo();
+    expect(project.stage).toHaveLength(0);
+    project.historyManager.redo();
+    expect(project.stageManager.getUrlNodes()[0]).toMatchObject({ title: "Details", url });
+    project.copyEngine.dispose();
+  });
+
+  it("inherits a selected text node's scale and keeps its pasted child connected through undo and redo", async () => {
+    const project = clipboardProject();
+    activate(project);
+    project.camera.currentScale = 0.5;
+    const source = new TextNode(project, { text: "Parent", fontScaleLevel: 4 });
+    project.stageManager.add(source);
+    project.historyManager.recordStep();
+    source.isSelected = true;
+    const link = "[Reference](https://example.com)";
+    const adjustment = vi.fn();
+    project.on("paste-adjustment", adjustment);
+    vi.mocked(readStageClipboard).mockResolvedValue({ items: [{ text: link }], files: [] });
+
+    await project.copyEngine.paste("smart", source.rectangle.center);
+
+    const [node] = project.stageManager.getUrlNodes();
+    expect(node.cardScale).toBe(4);
+    expect(node.rectangle.height).toBe(4 * 72);
+    expect(node.rectangle.left).toBeGreaterThan(source.rectangle.right);
+    expect(project.stageManager.getLineEdges()[0]).toMatchObject({ source, target: node });
+    expect(adjustment.mock.calls.every(([value]) => value === undefined)).toBe(true);
+    project.historyManager.undo();
+    expect(project.stageManager.getUrlNodes()).toHaveLength(0);
+    expect(project.stageManager.getLineEdges()).toHaveLength(0);
+    project.historyManager.redo();
+    expect(project.stageManager.getUrlNodes()[0].cardScale).toBe(4);
+    expect(project.stageManager.getLineEdges()).toHaveLength(1);
+    project.copyEngine.dispose();
+  });
+
+  it("uses the current zoom for unanchored paste and keeps a connected image proportional", async () => {
+    const project = clipboardProject();
+    activate(project);
+    project.camera.currentScale = 0.25;
+    vi.mocked(readStageClipboard).mockResolvedValue({
+      items: [{ text: "[Reference](https://example.com)" }],
+      files: [],
+    });
+    await project.copyEngine.paste("smart", Vector.getZero());
+    const [link] = project.stageManager.getUrlNodes();
+    expect(link.rectangle.height * project.camera.currentScale).toBe(72);
+    expect(project.stageManager.getLineEdges()).toHaveLength(0);
+
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn(async () => ({ width: 128, height: 64, close: vi.fn() })),
+    );
+    vi.mocked(readStageClipboard).mockResolvedValue({
+      items: [{ image: new Blob(["image"], { type: "image/png" }) }],
+      files: [],
+    });
+    await project.copyEngine.paste("smart", new Vector(2000, 2000));
+    const [image] = project.stageManager.getImageNodes();
+    expect(image.rectangle.width).toBe(link.rectangle.width);
+    expect(image.rectangle.height * 2).toBe(image.rectangle.width);
+    expect(project.stageManager.getLineEdges()[0]).toMatchObject({ source: link, target: image });
+    project.copyEngine.dispose();
+  });
+
+  it("keeps a pasted SVG proportional after its intrinsic size loads", async () => {
+    const { JSDOM } = await import("jsdom");
+    const { window } = new JSDOM();
+    vi.stubGlobal("DOMParser", window.DOMParser);
+    vi.stubGlobal("XMLSerializer", window.XMLSerializer);
+    const images: { onload?: () => void }[] = [];
+    vi.stubGlobal(
+      "Image",
+      class {
+        naturalWidth = 400;
+        naturalHeight = 200;
+        onload?: () => void;
+        decode() {
+          return Promise.resolve();
+        }
+        constructor() {
+          images.push(this);
+        }
+      },
+    );
+    const project = clipboardProject();
+    activate(project);
+    const source = textNode("Parent", 0, 0);
+    project.stageManager.add(source);
+    source.isSelected = true;
+    vi.mocked(readStageClipboard).mockResolvedValue({
+      items: [
+        {
+          text: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200"/></svg>',
+        },
+      ],
+      files: [],
+    });
+
+    await project.copyEngine.paste("smart", new Vector(500, 500));
+
+    const [svg] = project.stageManager.getSvgNodes();
+    const extent = Math.max(source.rectangle.width, source.rectangle.height);
+    expect(svg.collisionBox.getRectangle().size).toEqual(new Vector(extent, extent / 2));
+    images.at(-1)!.onload!();
+    expect(svg.collisionBox.getRectangle().size).toEqual(new Vector(extent, extent / 2));
+    expect(project.stageManager.getLineEdges()[0]).toMatchObject({ source, target: svg });
+    project.copyEngine.dispose();
+    window.close();
+  });
+
+  it("copies the selected group's name in a jump link and restores it as the card title", async () => {
+    const project = clipboardProject();
+    activate(project);
+    Object.assign(project, { uri: { fsPath: "/tmp/Ideas.prg" } });
+    const group = new Section(project, { text: "目标分组 & #1" });
+    group.isSelected = true;
+    project.stage.push(group);
+    project.stageManager.updateReferences();
+    const url = createSelectedEntityDeepLink(project)!;
+    expect(new URL(url).searchParams.get("target")).toBe(group.uuid);
+    vi.mocked(readStageClipboard).mockResolvedValue({ items: [{ text: url }], files: [] });
+
+    await project.copyEngine.paste("smart", new Vector(2000, 2000));
+
+    expect(project.stageManager.getUrlNodes()[0]).toMatchObject({ title: group.text, url });
+    project.copyEngine.dispose();
+  });
+
+  it("uses the localized type for an unnamed node link", () => {
+    const project = clipboardProject();
+    Object.assign(project, { uri: { fsPath: "/tmp/Ideas.prg" } });
+    const group = new Section(project, { text: "" });
+    group.isSelected = true;
+    project.stage.push(group);
+    project.stageManager.updateReferences();
+    const translate = vi.spyOn(i18next, "t").mockReturnValue("分组");
+    try {
+      const url = createSelectedEntityDeepLink(project)!;
+      expect(translate).toHaveBeenCalledWith("clipboard:nodeLinkType.section");
+      expect(new URL(url).searchParams.get("title")).toBe("分组");
+    } finally {
+      translate.mockRestore();
+      project.copyEngine.dispose();
+    }
+  });
+
+  it("pastes one image when the same item also includes a text representation", async () => {
+    const project = clipboardProject();
+    activate(project);
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn(async () => ({ width: 64, height: 32, close: vi.fn() })),
+    );
+    vi.mocked(readStageClipboard).mockResolvedValue({
+      items: [{ text: "https://example.org/screenshot.png", image: new Blob(["image"], { type: "image/png" }) }],
+      files: [],
+    });
+    await project.copyEngine.paste("smart", Vector.getZero());
+    expect(project.stageManager.getImageNodes()).toHaveLength(1);
+    expect(project.stage).toHaveLength(1);
+    project.historyManager.undo();
+    expect(project.stage).toHaveLength(0);
+    project.copyEngine.dispose();
+  });
+});
+
+it("opens the menu on any right-clicked node, keeping a multi-selection only when clicked within it", () => {
+  const project = createProjectWithHistory();
+  const first = textNode("first", 10, 10);
+  const second = textNode("second", 200, 10);
+  const third = textNode("third", 400, 10);
+  project.stage.push(first, second, third);
+  project.stageManager.updateReferences();
+  first.isSelected = true;
+  second.isSelected = true;
+  Object.assign(project, {
+    renderer: { transformView2World: (point: Vector) => point },
+    entityRenderer: { findSectionTitleAt: () => undefined },
+    canvas: { viewToClient: (point: Vector) => point },
+  });
+  const controller = new ControllerContextMenuClass(project);
+  const click = (x: number) => controller.openAt({ button: 2, clientX: x, clientY: 20 } as MouseEvent);
+  click(20);
+  expect(project.stageManager.getSelectedEntities()).toEqual([first, second]);
+  expect(project.emit).toHaveBeenCalledWith("contextmenu", new Vector(20, 20), new Vector(20, 20));
+  click(420);
+  expect(project.stageManager.getSelectedEntities()).toEqual([third]);
+  expect(project.emit).toHaveBeenLastCalledWith("contextmenu", new Vector(420, 20), new Vector(420, 20));
+  expect(project.stageManager.getEdges()).toHaveLength(0);
+  click(720);
+  expect(project.stageManager.getSelectedStageObjects()).toEqual([]);
+});
+
+it("shows only actions appropriate to the menu's canvas target and editable selection", () => {
+  const first = textNode("first");
+  const second = textNode("second");
+  const group = section("group", [first]);
+  const edge = lineEdge([first, second]);
+  const blank = { selected: [], editable: [], canPaste: true };
+  const singleText = { ...blank, selected: [first], editable: [first] };
+  const singleGroup = { ...blank, selected: [group], editable: [group] };
+  const singleEdge = { ...blank, selected: [edge], editable: [edge] };
+  const selection = { ...blank, selected: [first, second], editable: [first, second] };
+  const locked = { ...singleText, editable: [] };
+
+  expect(isContextActionVisible("paste", blank)).toBe(true);
+  expect(isContextActionVisible("paste", singleText)).toBe(false);
+  expect(isContextActionVisible("convertCanvasText", singleText)).toBe(true);
+  expect(isContextActionVisible("openCanvasLink", singleText)).toBe(false);
+  expect(isContextActionVisible("packEntityToSection", selection)).toBe(true);
+  expect(isContextActionVisible("editCanvasText", selection)).toBe(false);
+  expect(isContextActionVisible("copy", locked)).toBe(true);
+  expect(isContextActionVisible("deleteSelectedStageObjects", locked)).toBe(false);
+  expect(isContextActionVisible("changeColor", singleText)).toBe(true);
+  expect(isContextActionVisible("changeColor", singleGroup)).toBe(true);
+  expect(isContextActionVisible("changeColor", singleEdge)).toBe(true);
+  expect(isContextActionVisible("changeColor", locked)).toBe(false);
+  expect(isContextActionVisible("changeColor", blank)).toBe(false);
+  expect(isContextActionVisible("packEntityToSection", singleGroup)).toBe(true);
+});
+
+it("previews and saves an explicit mind-map fill and a section color without changing the default topic style", () => {
+  const project = createProjectWithHistory();
+  const resetCountdownTimer = vi.fn();
+  Object.assign(project, {
+    controller: { resetCountdownTimer },
+    loop: vi.fn(),
+    syncAssociationManager: { syncFrom: vi.fn() },
+  });
+  const node = new TextNode(project, { text: "Topic", color: Color.Blue, diagramLayout: "bilateralMindMap" });
+  const group = new Section(project, { text: "Group", children: [node] });
+  project.stage.push(group, node);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+  const manager = new StageObjectColorManager(project);
+  node.isSelected = group.isSelected = true;
+  expect(node.fillColor).toEqual(Color.Transparent);
+
+  const cancel = manager.previewSelectedStageObjectColor(Color.Red);
+  manager.renderWithColorPreview(() => {
+    expect(node.fillColor).toEqual(Color.Red);
+    expect(group.color).toEqual(Color.Red);
+  });
+  expect(node.color).toEqual(Color.Blue);
+  expect(node.fillColor).toEqual(Color.Transparent);
+  expect(group.color).toEqual(Color.Transparent);
+  expect(project.historyManager.commitRevision).toBe(0);
+  cancel();
+  manager.renderWithColorPreview(() => expect(node.fillColor).toEqual(Color.Transparent));
+
+  manager.setSelectedStageObjectColor(Color.Green);
+  expect(node.fillColor).toEqual(Color.Green);
+  expect(group.color).toEqual(Color.Green);
+  expect(project.historyManager.commitRevision).toBe(1);
+  expect(resetCountdownTimer).toHaveBeenCalledTimes(3);
+
+  manager.setSelectedStageObjectColor(Color.Transparent);
+  expect(node.fillColor).toEqual(Color.Transparent);
+  expect(group.color).toEqual(Color.Transparent);
+  project.historyManager.undo();
+  expect(project.stageManager.getTextNodes()[0].fillColor).toEqual(Color.Green);
+  expect(project.stageManager.getSections()[0].color).toEqual(Color.Green);
+  project.historyManager.undo();
+  expect(project.stageManager.getTextNodes()[0].color).toEqual(Color.Blue);
+  expect(project.stageManager.getTextNodes()[0].fillColor).toEqual(Color.Transparent);
+});
+
 it("reports real AI canvas commits and ignores stable objects whose serialized positions changed", () => {
   const project = createProjectWithHistory();
   const [removed, moved, peer] = ["Removed", "Moved", "Peer"].map((text) => new TextNode(project, { text }));
@@ -868,7 +1528,7 @@ it("lays out a two-sided mind map with shared elbows and keeps its sides after e
 
   root.isSelected = false;
   first.isSelected = true;
-  layout.adjustSelectedFontSize(true);
+  layout.resizeSelectedNodes(true);
   expect(first.rectangle.bottom).toBeLessThan(second.rectangle.top);
   expect(edges[3].mindMapSide).toBe(Direction.Right);
 
@@ -1612,15 +2272,15 @@ it.each(["fishbone", "bilateralMindMap"] as const)("tightens %s spacing when the
   const before = gaps();
   root.isSelected = false;
   branch.isSelected = first.isSelected = second.isSelected = true;
-  layout.adjustSelectedFontSize(false);
-  layout.adjustSelectedFontSize(false);
+  layout.resizeSelectedNodes(false);
+  layout.resizeSelectedNodes(false);
 
   expect(gaps()[1]).toBeLessThan(before[1]);
   expect(gaps()[2]).toBeLessThan(before[2]);
   root.isSelected = true;
   branch.isSelected = first.isSelected = second.isSelected = false;
-  layout.adjustSelectedFontSize(false);
-  layout.adjustSelectedFontSize(false);
+  layout.resizeSelectedNodes(false);
+  layout.resizeSelectedNodes(false);
 
   gaps().forEach((gap, index) => {
     if (kind === "fishbone") expect(gap).toBeLessThan(before[index] / 2);
@@ -1693,7 +2353,7 @@ it.each([new Vector(0.99, 0.5), new Vector(0.5, 0.99)])(
     const shaftLength = (edge: LineEdge) => edge.fishboneLines!.at(-1)!.length() - 1.8 * 8 * edge.edgeWidth;
     const before = edges.map(shaftLength);
     const rootCenter = root.rectangle.center;
-    for (let i = 0; i < 4; i++) layout.adjustSelectedFontSize(true);
+    for (let i = 0; i < 4; i++) layout.resizeSelectedNodes(true);
 
     expect(root.rectangle.center).toEqual(rootCenter);
     expect(edges[0].edgeWidth).toBeGreaterThan(2);
@@ -1721,7 +2381,7 @@ it.each([false, true])("adjusts selected fonts with spacing=%s and undoes the ch
   const originalSpacing = spacing();
   const originalGap = right.rectangle.left - left.rectangle.right;
 
-  layout.adjustSelectedFontSize(true, withSpacing);
+  layout.resizeSelectedNodes(true, withSpacing);
   expect(left.getFontSize()).toBeGreaterThan(font);
   expect(right.getFontSize()).toBe(left.getFontSize());
   expect(untouched.getFontSize()).toBe(font);
@@ -1733,6 +2393,54 @@ it.each([false, true])("adjusts selected fonts with spacing=%s and undoes the ch
   expect(project.stageManager.getTextNodes().map((node) => node.rectangle)).toEqual(baseline);
   expect(project.stageManager.getTextNodes().map((node) => node.getFontSize())).toEqual([font, font, font]);
   expect(project.historyManager.canUndo).toBe(false);
+});
+
+it.each([
+  { increase: true, withSpacing: false },
+  { increase: false, withSpacing: false },
+  { increase: true, withSpacing: true },
+  { increase: false, withSpacing: true },
+])("resizes links and images (increase=$increase, spacing=$withSpacing)", async ({ increase, withSpacing }) => {
+  const project = createProjectWithHistory();
+  project.attachments = new Map([["image", new Blob(["image"])]]);
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn(async () => ({ width: 160, height: 80, close: vi.fn() })),
+  );
+  try {
+    const link = new UrlNode(project, { title: "Reference", url: "https://example.com" });
+    const image = await new Promise<ImageNode>((ready) => {
+      const node = new ImageNode(project, { attachmentId: "image" }, false, () => ready(node));
+    });
+    image.moveTo(new Vector(400, 0));
+    link.isSelected = image.isSelected = true;
+    project.stage.push(link, image);
+    project.stageManager.updateReferences();
+    project.historyManager = new HistoryManager(project);
+    const layout = new LayoutManager(project);
+    const before = [link.rectangle.clone(), image.rectangle.clone()];
+    const spacing = () => image.rectangle.center.x - link.rectangle.center.x;
+    const originalSpacing = spacing();
+    const factor = increase ? Math.SQRT2 : 1 / Math.SQRT2;
+
+    expect(layout.hasSelectedResizableNodes()).toBe(true);
+    layout.resizeSelectedNodes(increase, withSpacing);
+
+    expect(link.titleSize).toBeCloseTo(UrlNode.titleSize * factor);
+    expect(link.rectangle.height).toBeCloseTo(before[0].height * factor);
+    expect(image.rectangle.width).toBeCloseTo(before[1].width * factor);
+    expect(image.rectangle.height).toBeCloseTo(before[1].height * factor);
+    expect(spacing()).toBeCloseTo(originalSpacing * (withSpacing ? factor : 1));
+
+    project.historyManager.undo();
+    expect(project.stageManager.getUrlNodes()[0].fontScaleLevel).toBe(0);
+    const restoredImage = project.stageManager.getEntities().find((node) => node instanceof ImageNode)!;
+    expect(restoredImage.scale).toBe(1);
+    expect(restoredImage.rectangle).toEqual(before[1]);
+    expect(project.historyManager.canUndo).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("decreases font and spacing together", () => {
@@ -1747,7 +2455,7 @@ it("decreases font and spacing together", () => {
   const originalGap = right.rectangle.left - left.rectangle.right;
   const font = left.getFontSize();
 
-  new LayoutManager(project).adjustSelectedFontSize(false, true);
+  new LayoutManager(project).resizeSelectedNodes(false, true);
 
   expect(left.getFontSize()).toBeLessThan(font);
   expect(right.getFontSize()).toBe(left.getFontSize());
@@ -1781,7 +2489,7 @@ it.each([false, true])("scales distances inside and across nested groups (increa
   const untouchedBefore = untouched.rectangle.clone();
   const originalGaps = [branch.rectangle.left - root.rectangle.right, leaf.rectangle.left - branch.rectangle.right];
 
-  new LayoutManager(project).adjustSelectedFontSize(increase, true);
+  new LayoutManager(project).resizeSelectedNodes(increase, true);
 
   const factor = increase ? Math.SQRT2 : 1 / Math.SQRT2;
   for (let index = 1; index < nodes.length; index++) {
@@ -1851,6 +2559,50 @@ it.each([
     vi.unstubAllGlobals();
     Settings.newNodeScaleByCamera = previousScaling;
     Settings.newNodeScaleByCameraOffset = previousOffset;
+  }
+});
+
+it.each([
+  { button: 2, gesture: "right drag" },
+  { button: 0, gesture: "left click in connection mode" },
+])("connects the selected nodes to the release target on $gesture", ({ button }) => {
+  const project = createProjectWithHistory();
+  Object.assign(project, {
+    controller: { setCursorName: vi.fn(), pressingKeySet: new Set<string>() },
+    renderer: { transformView2World: (location: Vector) => location },
+    edgeRenderer: { getConnectedEffects: () => [] },
+    stageStyleManager: { currentStyle: { effects: { successShadow: Color.White } } },
+  });
+  const [source, peer, target] = ["Source", "Peer", "Target"].map((text) => new TextNode(project, { text }));
+  peer.moveTo(new Vector(0, 150));
+  target.moveTo(new Vector(200, 0));
+  source.isSelected = peer.isSelected = true;
+  project.stage.push(source, peer, target);
+  project.stageManager.updateReferences();
+  project.historyManager = new HistoryManager(project);
+
+  vi.stubGlobal("window", new EventTarget());
+  const connection = new ControllerNodeConnectionClass(project);
+  const mouse = ({ x, y }: Vector) => ({ button, clientX: x, clientY: y }) as MouseEvent;
+  const previousMode = Settings.mouseLeftMode;
+  const previousClickConnect = Settings.enableRightClickConnect;
+  const previousEdgeType = Settings.rightClickConnectEdgeType;
+  try {
+    Settings.mouseLeftMode = "connectAndCut";
+    Settings.enableRightClickConnect = true;
+    Settings.rightClickConnectEdgeType = "normal";
+    connection.mousedown(mouse(button === 2 ? source.rectangle.center : target.rectangle.center));
+    expect(connection.isUsing).toBe(true);
+    connection.mouseup(mouse(target.rectangle.center));
+    expect(project.graphMethods.getEdgesBetween(source, target)).toHaveLength(1);
+    expect(project.graphMethods.getEdgesBetween(peer, target)).toHaveLength(1);
+    expect(connection.isUsing).toBe(false);
+  } finally {
+    Settings.mouseLeftMode = previousMode;
+    Settings.enableRightClickConnect = previousClickConnect;
+    Settings.rightClickConnectEdgeType = previousEdgeType;
+    connection.dispose();
+    vi.unstubAllGlobals();
   }
 });
 

@@ -319,25 +319,16 @@ export class EntityRenderer {
         imageNode.collisionBox,
         this.project.stageStyleManager.currentStyle.CollideBoxSelected,
       );
-      // 渲染右下角缩放控制点
-      const resizeHandleRect = imageNode.getResizeHandleRect();
-      const viewResizeHandleRect = new Rectangle(
-        this.project.renderer.transformWorld2View(resizeHandleRect.location),
-        resizeHandleRect.size.multiply(this.project.camera.currentScale),
-      );
-      this.project.shapeRenderer.renderRect(
-        viewResizeHandleRect,
-        this.project.stageStyleManager.currentStyle.CollideBoxSelected,
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
-        2 * this.project.camera.currentScale,
-        8 * this.project.camera.currentScale,
-      );
-      // 渲染箭头指示
-      this.project.shapeRenderer.renderResizeArrow(
-        viewResizeHandleRect,
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
-        2 * this.project.camera.currentScale,
-      );
+      const handle = this.project.renderer.transformWorld2View(imageNode.getResizeHandleRect());
+      if (handle.width > 0) {
+        this.project.shapeRenderer.renderCircle(
+          handle.center,
+          Math.min(4, handle.width / 3),
+          this.project.stageStyleManager.currentStyle.CollideBoxSelected,
+          this.project.stageStyleManager.currentStyle.StageObjectBorder,
+          1,
+        );
+      }
     }
   }
 

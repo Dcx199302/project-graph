@@ -25,7 +25,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Project } from "@/core/Project";
+import type { Project } from "@/core/Project";
 import type { AICanvasActivity } from "@/core/service/dataManageService/aiEngine/AICanvasActivity";
 import {
   AIChatSessionStore,
@@ -46,9 +46,8 @@ import { ConnectableEntity } from "@/core/stage/stageObject/abstract/Connectable
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
-import { createSubWindow } from "@/core/subWindowOpen";
 import { TabWorkspace } from "@/core/TabWorkspace";
-import { activeResourceTabAtom } from "@/state";
+import { aiPanelOpenAtom, store } from "@/state";
 import { cn } from "@/utils/cn";
 import { AIRequestTraceView } from "@/sub/AIRequestTraceView";
 import { useChat } from "@ai-sdk/react";
@@ -56,13 +55,12 @@ import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { code } from "@streamdown/code";
 import { lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } from "ai";
-import { useAtom } from "jotai";
+import { atom, useAtom } from "jotai";
 import {
   ArrowDown,
   Bot,
   Check,
   ChevronRight,
-  FolderOpen,
   History,
   MoreHorizontal,
   Paperclip,
@@ -73,7 +71,6 @@ import {
   Square,
   Trash2,
   User,
-  X,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -82,31 +79,12 @@ import { Streamdown } from "streamdown";
 import "streamdown/styles.css";
 import { getOriginalNameOf } from "virtual:original-class-name";
 
-let pendingInitialText: string | null = null;
-let pendingInitialPrompt: string | null = null;
+const pendingDraftAtom = atom<{ projectId: string; value: string } | null>(null);
 
-export function setAIWindowInitialText(text: string, prompt?: string) {
-  pendingInitialText = text;
-  pendingInitialPrompt = prompt || null;
-}
-
-export default function AIWindow({ tabId }: { tabId: string }) {
-  const [tab] = useAtom(activeResourceTabAtom);
-  const project = tab instanceof Project ? tab : undefined;
-
-  if (!project) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-        <FolderOpen className="text-muted-foreground size-10" />
-        <div className="font-medium">请先打开一个文件</div>
-        <div className="text-muted-foreground max-w-64 text-sm">
-          AI 工具需要当前画布上下文，打开文件后就可以帮你创建、整理和修改节点。
-        </div>
-      </div>
-    );
-  }
-
-  return <AIChatWorkspace key={project.uri.toString()} project={project} tabId={tabId} />;
+export function setAIWindowInitialText(project: Project, text: string, prompt?: string) {
+  TabWorkspace.focus(project.id);
+  store.set(pendingDraftAtom, { projectId: project.id, value: prompt ? `${prompt}\n\n---\n\n${text}` : text });
+  store.set(aiPanelOpenAtom, true);
 }
 
 function getContrastTextColor(bg: Color): string {
@@ -168,7 +146,7 @@ function formatSessionUpdatedAt(timestamp: number): string {
   }).format(timestamp);
 }
 
-function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }) {
+export default function AIWindow({ project, visible }: { project: Project; visible: boolean }) {
   const projectUri = project.uri.toString();
   const [model] = Settings.use("aiModel");
   const [sessionState, setSessionState] = useState<AIChatSessionProjectState | null>(null);
@@ -285,21 +263,11 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
     });
   }
 
-  function handleClose() {
-    void runSessionOperation(async () => {
-      await saveCurrentSession();
-      TabWorkspace.close(tabId);
-    });
-  }
-
   const actionsDisabled = requesting || operationInProgress || !sessionState;
 
   return (
     <div className="bg-background flex h-full flex-col">
-      <div
-        data-pg-drag-region
-        className="border-border/70 bg-card flex shrink-0 items-center gap-2 border-b px-4 py-2.5"
-      >
+      <div className="border-border/70 bg-card flex shrink-0 items-center gap-2 border-b px-4 py-2.5">
         <div className="bg-primary text-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-lg">
           <Sparkles className="size-4" />
         </div>
@@ -321,7 +289,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
               <History />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>会话历史</TooltipContent>
+          <TooltipContent followCursor={false}>会话历史</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -335,17 +303,8 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
               <Plus />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>新建会话</TooltipContent>
+          <TooltipContent followCursor={false}>新建会话</TooltipContent>
         </Tooltip>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="关闭 AI 窗口"
-          disabled={requesting || operationInProgress}
-          onClick={handleClose}
-        >
-          <X />
-        </Button>
       </div>
 
       {loadError ? (
@@ -358,6 +317,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
         <AIChatPanel
           key={sessionState.activeSession.id}
           project={project}
+          visible={visible}
           session={sessionState.activeSession}
           references={references}
           onControllerChange={(controller) => {
@@ -369,7 +329,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
       )}
 
       <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
-        <SheetContent side="left" className="w-72 sm:max-w-72">
+        <SheetContent data-pg-ai-dialog side="left" className="w-72 sm:max-w-72">
           <SheetHeader>
             <SheetTitle>会话历史</SheetTitle>
             <SheetDescription>每个会话保留独立的聊天上下文，共享当前项目的节点引用。</SheetDescription>
@@ -455,7 +415,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
       </Sheet>
 
       <AlertDialog open={!!deletingSession} onOpenChange={(open) => !open && setDeletingSession(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent data-pg-ai-dialog>
           <AlertDialogHeader>
             <AlertDialogTitle>删除会话？</AlertDialogTitle>
             <AlertDialogDescription>
@@ -479,6 +439,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
 
 function AIChatPanel({
   project,
+  visible,
   session,
   references,
   onControllerChange,
@@ -486,6 +447,7 @@ function AIChatPanel({
   onSessionSaved,
 }: {
   project: Project;
+  visible: boolean;
   session: StoredAIChatSession;
   references: AIObjectReferenceRegistry;
   onControllerChange: (controller: ActiveChatController | null) => void;
@@ -494,6 +456,7 @@ function AIChatPanel({
 }) {
   const { t } = useTranslation("aiPanel");
   const [inputValue, setInputValue] = useState("");
+  const [pendingDraft, setPendingDraft] = useAtom(pendingDraftAtom);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const messagesElRef = useRef<HTMLDivElement>(null);
   const followMessages = useRef(true);
@@ -549,12 +512,12 @@ function AIChatPanel({
 
   useLayoutEffect(() => {
     const list = messagesElRef.current;
-    if (list && followMessages.current) list.scrollTop = list.scrollHeight;
-  }, [messages]);
+    if (visible && list && followMessages.current) list.scrollTop = list.scrollHeight;
+  }, [messages, visible]);
 
   function updateScrollPosition() {
     const list = messagesElRef.current;
-    if (!list) return;
+    if (!visible || !list) return;
     followMessages.current = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
     setShowJumpToLatest(!followMessages.current);
   }
@@ -638,19 +601,11 @@ function AIChatPanel({
   }, [project]);
 
   useEffect(() => {
-    if (pendingInitialText) {
-      const text = pendingInitialText;
-      const prompt = pendingInitialPrompt;
-      pendingInitialText = null;
-      pendingInitialPrompt = null;
-
-      if (prompt) {
-        setInputValue(`${prompt}\n\n---\n\n${text}`);
-      } else {
-        setInputValue(text);
-      }
-    }
-  }, []);
+    if (pendingDraft?.projectId !== project.id) return;
+    setInputValue(pendingDraft.value);
+    setPendingDraft(null);
+    inputRef.current?.focus();
+  }, [pendingDraft, project.id, setPendingDraft]);
 
   function handleUserSend() {
     const text = inputValue.trim();
@@ -888,7 +843,6 @@ function AIChatPanel({
     </div>
   );
 }
-
 export function CanvasActivity({
   project,
   activity,
@@ -1286,15 +1240,3 @@ function ToolApprovalPart({
     </div>
   );
 }
-
-AIWindow.open = () => {
-  createSubWindow("AIWindow", {
-    title: "",
-    contextTarget: "activeResourceTab",
-    closable: false,
-    titleBarOverlay: true,
-    closeOnEscape: false,
-    children: (tab) => <AIWindow tabId={tab.id} />,
-    rect: new Rectangle(new Vector(8, 88), new Vector(380, window.innerHeight - 96)),
-  });
-};

@@ -330,6 +330,10 @@ export class MediaNode extends ConnectableEntity implements ResizeAble {
     this.updateFatherSectionByMove();
   }
 
+  public override resizeByStep(step: 1 | -1, anchorRate?: Vector): void {
+    this.resizeUsingHandle(step, (delta) => this.resizeHandle(delta), anchorRate);
+  }
+
   getResizeHandleRect(): Rectangle {
     const rect = this.collisionBox.getRectangle();
     return new Rectangle(new Vector(rect.right - 25, rect.bottom - 25), new Vector(25, 25));

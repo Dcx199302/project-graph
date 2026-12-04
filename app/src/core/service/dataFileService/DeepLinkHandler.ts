@@ -5,12 +5,26 @@ import { exists } from "@tauri-apps/plugin-fs";
 import { toast } from "sonner";
 import { Project } from "@/core/Project";
 import { Camera } from "@/core/stage/Camera";
+import { ConnectPoint } from "@/core/stage/stageObject/entity/ConnectPoint";
+import { ExtensionEntity } from "@/core/stage/stageObject/entity/ExtensionEntity";
+import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
+import { LatexNode } from "@/core/stage/stageObject/entity/LatexNode";
+import { MediaNode } from "@/core/stage/stageObject/entity/MediaNode";
+import { PenStroke } from "@/core/stage/stageObject/entity/PenStroke";
+import { ReferenceBlockNode } from "@/core/stage/stageObject/entity/ReferenceBlockNode";
+import { Section } from "@/core/stage/stageObject/entity/Section";
+import { SvgNode } from "@/core/stage/stageObject/entity/SvgNode";
+import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
+import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
+import type { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
+import i18next from "i18next";
 
 interface DeepLinkParams {
   path: string;
   location?: { x: number; y: number };
   zoom?: number;
   target?: string;
+  title?: string;
 }
 
 const handledUrls = new Set<string>();
@@ -25,6 +39,7 @@ function buildProjectGraphUrl(params: DeepLinkParams) {
   if (params.target) {
     queryEntries.push(`target=${encodeReadableQueryValue(params.target)}`);
   }
+  if (params.title) queryEntries.push(`title=${encodeURIComponent(params.title.toWellFormed())}`);
   if (params.location) {
     queryEntries.push(`location=${encodeReadableQueryValue(`${params.location.x},${params.location.y}`)}`);
   }
@@ -70,10 +85,28 @@ export function createCurrentViewDeepLink(project: Project) {
 export function createSelectedEntityDeepLink(project: Project) {
   const selectedEntities = project.stageManager.getSelectedEntities();
   if (selectedEntities.length !== 1) return null;
+  const [node] = selectedEntities;
   return buildProjectGraphUrl({
     path: project.uri.fsPath,
-    target: selectedEntities[0].uuid,
+    target: node.uuid,
+    title: getEntityLinkTitle(node).trim().split(/\r?\n/, 1)[0].slice(0, 256),
   });
+}
+
+function getEntityLinkTitle(node: Entity): string {
+  const type = (key: string) => i18next.t(`clipboard:nodeLinkType.${key}`);
+  if (node instanceof Section) return node.text.trim() || type("section");
+  if (node instanceof TextNode) return node.text.trim() || type("text");
+  if (node instanceof UrlNode) return node.title.trim() || type("link");
+  if (node instanceof MediaNode) return node.title.trim() || type(node.mediaKind);
+  if (node instanceof ReferenceBlockNode) return node.sectionName.trim() || node.fileName.trim() || type("reference");
+  if (node instanceof ExtensionEntity) return node.typeName.trim() || type("node");
+  if (node instanceof ConnectPoint) return type("point");
+  if (node instanceof ImageNode) return type("image");
+  if (node instanceof SvgNode) return type("svg");
+  if (node instanceof LatexNode) return type("formula");
+  if (node instanceof PenStroke) return type("stroke");
+  return type("node");
 }
 
 async function normalizeFilePath(rawPath: string): Promise<string | null> {
@@ -197,11 +230,11 @@ function applyCameraParams(project: Project, params: DeepLinkParams) {
   }
 }
 
-export async function handleDeepLink(urls: string[]) {
+export async function handleDeepLink(urls: string[], deduplicate = true) {
   for (const url of urls) {
     if (!isProjectGraphDeepLink(url)) continue;
-    if (handledUrls.has(url)) continue;
-    handledUrls.add(url);
+    if (deduplicate && handledUrls.has(url)) continue;
+    if (deduplicate) handledUrls.add(url);
 
     const params = parseProjectGraphUrl(url);
     if (!params) continue;

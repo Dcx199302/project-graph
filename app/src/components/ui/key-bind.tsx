@@ -113,10 +113,15 @@ export default function KeyBind({
           </TooltipContent>
         </Tooltip>
       )}
-      <Button onClick={startInput} variant={choosing ? "outline" : "default"} className="gap-0">
+      <Button
+        onClick={startInput}
+        variant={choosing ? "outline" : "default"}
+        className="gap-0"
+        data-pg-recording-shortcut={choosing ? "" : undefined}
+      >
         {value
           ? formatKeyBindSequence(value.trim()).map((item, index) => (
-              <span key={index} className="not-first:before:content-[',_'] flex gap-1 font-bold">
+              <span key={index} className="flex gap-1 font-bold not-first:before:content-[',_']">
                 {item.modifiers.map((modifier, modIndex) => (
                   <span className="bg-card text-foreground rounded-sm px-1 font-semibold" key={modIndex}>
                     {modifier}
@@ -153,7 +158,7 @@ export function RenderKey({ data }: { data: ReturnType<typeof import("@/utils/em
   const modifiers = getModifierDisplayTexts(data);
   const keyShow = formatSigalKeyForDisplay(data.key);
   return (
-    <span className="not-first:before:content-[',_'] flex gap-1 font-bold">
+    <span className="flex gap-1 font-bold not-first:before:content-[',_']">
       {modifiers.map((modifier, index) => (
         <span className="bg-card text-foreground rounded-sm px-1 font-semibold" key={index}>
           {modifier}

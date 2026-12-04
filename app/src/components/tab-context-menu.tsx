@@ -5,7 +5,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { Tab } from "@/core/Tab";
+import { isWelcomeTab, Tab } from "@/core/Tab";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { AppWindowMac, Columns2, Dock, Rows2, X } from "lucide-react";
 import React from "react";
@@ -14,10 +14,12 @@ export default function TabContextMenu({
   tab,
   children,
   onClose,
+  closable = tab.closable,
 }: {
   tab: Tab;
   children: React.ReactElement;
   onClose?: (tab: Tab) => void | Promise<void>;
+  closable?: boolean;
 }) {
   return (
     <ContextMenu>
@@ -33,11 +35,15 @@ export default function TabContextMenu({
               <Rows2 />
               向下拆分
             </ContextMenuItem>
-            <ContextMenuSeparator />
-            <ContextMenuItem onSelect={() => TabWorkspace.float(tab.id)}>
-              <AppWindowMac />
-              浮动
-            </ContextMenuItem>
+            {!isWelcomeTab(tab) && (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem onSelect={() => TabWorkspace.float(tab.id)}>
+                  <AppWindowMac />
+                  浮动
+                </ContextMenuItem>
+              </>
+            )}
           </>
         ) : (
           <ContextMenuItem disabled={!tab.canDock} onSelect={() => TabWorkspace.dock(tab.id)}>
@@ -45,7 +51,7 @@ export default function TabContextMenu({
             停靠
           </ContextMenuItem>
         )}
-        {tab.closable && (
+        {closable && (
           <>
             <ContextMenuSeparator />
             <ContextMenuItem variant="destructive" onSelect={() => void (onClose?.(tab) ?? TabWorkspace.close(tab.id))}>

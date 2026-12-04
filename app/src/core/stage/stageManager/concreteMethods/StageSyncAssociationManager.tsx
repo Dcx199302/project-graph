@@ -87,6 +87,7 @@ export class StageSyncAssociationManager {
       text: source.text,
       collisionBox: new CollisionBox([new Rectangle(newLocation, Vector.getZero())]),
       color: source.color.clone(),
+      showColorInMindMap: source.showColorInMindMap,
     });
     // 复制 details（富文本详情）
     twin.details = source.details;
@@ -142,6 +143,8 @@ export class StageSyncAssociationManager {
           member._isSyncing = true;
           member.rename((source as any)[key]);
           member._isSyncing = false;
+        } else if (key === "color" && source instanceof TextNode && member instanceof TextNode) {
+          member.setColor(source.color);
         } else if (key in source && key in member) {
           // color / details 等字段直接赋值
           (member as any)[key] = (source as any)[key];

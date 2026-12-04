@@ -41,7 +41,17 @@ export type MindMapGrowthNode = { text: string; parentIndex?: number };
 type DiagramOptions = { register?: boolean; root?: ConnectableEntity; anchor?: ConnectableEntity };
 type DiagramSnapshot = {
   bounds: Map<ConnectableEntity, Rectangle>;
-  edges: Map<Edge, { source: ConnectableEntity; target: ConnectableEntity; port: Vector; fixed: boolean }>;
+  edges: Map<
+    Edge,
+    {
+      source: ConnectableEntity;
+      target: ConnectableEntity;
+      port: Vector;
+      fixed: boolean;
+      text: string;
+      arrowType?: string;
+    }
+  >;
 };
 
 const mindMapFontStep = 1;
@@ -148,6 +158,8 @@ export class AutoLayout {
             target,
             port: edge.sourceRectangleRate.clone(),
             fixed: edge instanceof LineEdge && edge.fixedEndpoints === true,
+            text: edge.text,
+            arrowType: edge instanceof LineEdge ? edge.arrowType : undefined,
           });
         }
       }
@@ -173,6 +185,16 @@ export class AutoLayout {
         migrated = true;
       }
       if (migrated) this.diagramSnapshots = this.getManagedDiagrams();
+
+      const ordered = [...this.diagramSnapshots].sort(([a], [b]) => b.sectionDepth - a.sectionDepth);
+      let reflowed = false;
+      for (const [root, { edges, bounds }] of ordered) {
+        const layout = root.diagramLayout!;
+        const links = [...edges.keys()];
+        if (!links.some((edge) => edge instanceof LineEdge && edge.needsLayoutLabelSpace(layout))) continue;
+        if (this.applyGraphLayout([...bounds.keys()], layout, links, false, 0, undefined, { root })) reflowed = true;
+      }
+      if (reflowed) this.diagramSnapshots = this.getManagedDiagrams();
     }
     this.mindMapTopics.clear();
     for (const [root, { edges, bounds }] of this.diagramSnapshots) {
@@ -233,6 +255,8 @@ export class AutoLayout {
           if (before && (!before.port.equals(after.port) || before.fixed !== after.fixed) && edge instanceof LineEdge) {
             edge.fishboneDirection = undefined;
           }
+        } else if (edge instanceof LineEdge && (before.text !== after.text || before.arrowType !== after.arrowType)) {
+          linked.add(after.source);
         }
       }
       for (const [edge, { source, target }] of previous.edges) {
@@ -1277,6 +1301,7 @@ export class AutoLayout {
     const mindMapSides = new Map<string, TreeDiagramDirection>();
     const horizontalRibs = new Set<string>();
     const sourceArrowClearances = new Map<string, number>();
+    const targetLabelSpaces = new Map<string, Vector>();
     const siblingOrders = new Map<string, Map<string, number>>();
     for (const edge of edges) {
       const source = getItem(edge.source)!;
@@ -1310,6 +1335,14 @@ export class AutoLayout {
       ) {
         const clearance = (edge.arrowType === "default" || !edge.arrowType ? 10 : 16) * edge.edgeWidth;
         sourceArrowClearances.set(from, Math.max(sourceArrowClearances.get(from) ?? 0, clearance));
+      }
+      if (layout !== "mindMap" && edge instanceof LineEdge && edge.text.trim()) {
+        const space = edge.getLayoutLabelSpace(layout);
+        const previous = targetLabelSpaces.get(to);
+        targetLabelSpaces.set(
+          to,
+          previous ? new Vector(Math.max(previous.x, space.x), Math.max(previous.y, space.y)) : space,
+        );
       }
       if (layout === "fishbone") {
         const saved = edge instanceof LineEdge ? edge.fishboneDirection : undefined;
@@ -1374,6 +1407,7 @@ export class AutoLayout {
         roots: diagramRoots,
         horizontalRibs,
         sourceArrowClearances,
+        targetLabelSpaces,
         preferredRoot: diagram?.root ? getItem(diagram.root)?.uuid : undefined,
         allowSpanningTree: diagram?.register === true,
       },

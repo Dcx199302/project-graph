@@ -1,15 +1,15 @@
 import { ProjectTabs } from "@/ProjectTabs";
 import { Project, ProjectState } from "@/core/Project";
-import { Tab } from "@/core/Tab";
-import { TabGroupNode } from "@/core/TabGroup";
+import { isResourceTab, isWelcomeTab, Tab } from "@/core/Tab";
+import { isFixedSideGroupId, TabGroupNode } from "@/core/TabGroup";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { activeGroupIdAtom, activeTabAtom, store, tabDropTargetAtom, tabGroupRootAtom, tabsAtom } from "@/state";
 import { cn } from "@/utils/cn";
-import { isMac } from "@/utils/platform";
 import { useAtomValue } from "jotai";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
+import { ProjectSidebar } from "./project-sidebar";
 
 const statusCountKeys = ["nodes", "edges", "selected"] as const;
 
@@ -186,8 +186,8 @@ function DropPreview({ groupId }: { groupId: string }) {
   const tabs = Array.from(tabBar.querySelectorAll<HTMLElement>("[data-pg-docked-tab-id]"));
   const groupRect = group.getBoundingClientRect();
   const tabBarRect = tabBar.getBoundingClientRect();
-  const nextTab = tabs[target.index ?? tabs.length];
-  const previousTab = tabs[Math.min((target.index ?? tabs.length) - 1, tabs.length - 1)];
+  const nextTab = tabs.find((tab, index) => Number(tab.dataset.pgTabOrder ?? index) === target.index);
+  const previousTab = tabs.at(-1);
   const left = nextTab
     ? nextTab.getBoundingClientRect().left - groupRect.left
     : previousTab
@@ -205,16 +205,26 @@ function DropPreview({ groupId }: { groupId: string }) {
 export default function DockedArea({
   onTabClick,
   onTabClose,
+  onNewTab,
   onTitleBarMouseDown,
   isClassroomMode,
+  rightPanel,
 }: {
   onTabClick: (tab: Tab) => void;
   onTabClose: (tab: Tab) => void;
+  onNewTab?: () => void;
   onTitleBarMouseDown: (event: React.MouseEvent<HTMLDivElement>) => void;
   isClassroomMode: boolean;
+  rightPanel?: React.ReactNode;
 }) {
   const root = useAtomValue(tabGroupRootAtom);
   const tabs = useAtomValue(tabsAtom);
+  const draftPositions = new Map(
+    tabs
+      .filter((tab) => tab instanceof Project && tab.isDraft && !tab.closing)
+      .map((tab, index) => [tab.id, index + 1]),
+  );
+  const hasResourceTabs = tabs.some((tab) => !tab.closing && isResourceTab(tab));
   const activeGroupId = useAtomValue(activeGroupIdAtom);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -230,7 +240,7 @@ export default function DockedArea({
         const rect = bar.getBoundingClientRect();
         const left = Math.min(rect.right, Math.max(rect.left, space.left));
         const right = Math.max(left, Math.min(rect.right, space.right));
-        const separateRow = right - left < Math.min(rect.width, minimumWidth);
+        const separateRow = right - left < minimumWidth && (left > rect.left || right < rect.right);
         bar.toggleAttribute("data-pg-tabs-separate-row", separateRow);
         bar.style.paddingLeft = separateRow ? "" : `${left - rect.left}px`;
         bar.style.paddingRight = separateRow ? "" : `${rect.right - right}px`;
@@ -239,9 +249,10 @@ export default function DockedArea({
     const observer = new ResizeObserver(update);
     observer.observe(container);
     observer.observe(tabSpace);
+    topBars.forEach((bar) => observer.observe(bar));
     update();
     return () => observer.disconnect();
-  }, [root]);
+  }, [root, isClassroomMode]);
 
   const renderNode = (node: TabGroupNode, atWindowTop = true): React.ReactNode => {
     if (node.type === "split") {
@@ -260,13 +271,15 @@ export default function DockedArea({
       return tab ? [tab] : [];
     });
     const activeTab = groupTabs.find((tab) => tab.id === node.activeTabId) ?? groupTabs.at(-1);
+    const projectSidebar = activeTab instanceof Project && !isClassroomMode ? activeTab : undefined;
     return (
       <section
         key={node.id}
         data-pg-tab-group-id={node.id}
         className={cn(
-          "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden",
-          activeTab && !(activeTab instanceof Project) && "bg-background has-[[data-pg-settings-view]]:bg-transparent",
+          "@container relative size-full min-h-0 min-w-0 overflow-hidden",
+          projectSidebar ? "grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]" : "flex flex-col",
+          activeTab && !(activeTab instanceof Project) && "bg-background",
           root?.type === "split" && "border-background outline-border border outline-1 -outline-offset-1",
           root?.type === "split" && activeGroupId === node.id && "outline-primary/60",
         )}
@@ -274,17 +287,24 @@ export default function DockedArea({
           if (activeTab && store.get(activeTabAtom) !== activeTab) TabWorkspace.focus(activeTab.id);
         }}
       >
+        {projectSidebar && (
+          <div
+            className="bg-card border-border/70 col-start-1 row-start-1 cursor-grab border-r border-b active:cursor-grabbing"
+            onMouseDown={atWindowTop ? onTitleBarMouseDown : undefined}
+          />
+        )}
         <div
           data-pg-canvas-tab-bar
           data-pg-window-top-tabs={atWindowTop ? "" : undefined}
           className={cn(
-            "pointer-events-none relative z-10 flex shrink-0 items-center",
+            "pointer-events-none relative z-10 row-start-1 flex shrink-0 items-center",
+            projectSidebar && "col-start-2",
+            !isClassroomMode && "bg-background",
             atWindowTop &&
-              "[&_[data-pg-tab-bar]]:cursor-inherit pointer-events-auto h-[calc(2rem*var(--pg-ui-scale,1))] cursor-grab active:cursor-grabbing data-[pg-tabs-separate-row]:h-auto data-[pg-tabs-separate-row]:pt-[calc(2rem*var(--pg-ui-scale,1))] sm:h-[calc(3.5rem*var(--pg-ui-scale,1))] sm:data-[pg-tabs-separate-row]:pt-[calc(3.5rem*var(--pg-ui-scale,1))]",
-            atWindowTop && isMac && "sm:pt-[calc(1.5rem*var(--pg-ui-scale,1))]",
+              "[&_[data-pg-tab-bar]]:cursor-inherit pointer-events-auto h-[calc(2.5rem*var(--pg-ui-scale,1))] cursor-grab active:cursor-grabbing data-[pg-tabs-separate-row]:h-auto data-[pg-tabs-separate-row]:pt-[calc(2.5rem*var(--pg-ui-scale,1))]",
           )}
           onMouseDown={(event) => {
-            if (atWindowTop && !(event.target as Element).closest("[data-pg-docked-tab-id]")) {
+            if (atWindowTop && !(event.target as Element).closest("button, [data-pg-docked-tab-id]")) {
               onTitleBarMouseDown(event);
             }
           }}
@@ -297,17 +317,30 @@ export default function DockedArea({
             <ProjectTabs
               groupId={node.id}
               tabs={groupTabs}
+              draftPositions={draftPositions}
+              hasResourceTabs={hasResourceTabs}
               activeTab={activeTab}
               onTabClick={onTabClick}
               onTabClose={onTabClose}
+              onNewTab={
+                isFixedSideGroupId(node.id) ||
+                (!groupTabs.some((tab) => tab instanceof Project || isWelcomeTab(tab)) && root?.type === "split")
+                  ? undefined
+                  : onNewTab
+              }
               isClassroomMode={isClassroomMode}
             />
           </div>
         </div>
+        {projectSidebar && <ProjectSidebar key={projectSidebar.id} project={projectSidebar} />}
         <div
           className={cn(
             "min-h-0 min-w-0 overflow-hidden",
-            activeTab instanceof Project ? "absolute inset-0" : "relative flex-1",
+            activeTab instanceof Project
+              ? isClassroomMode
+                ? "absolute inset-0"
+                : "relative col-start-2 row-span-2 row-start-1"
+              : "relative flex-1",
           )}
         >
           {activeTab && React.createElement(activeTab.getComponent())}
@@ -321,8 +354,11 @@ export default function DockedArea({
   };
 
   return (
-    <div ref={containerRef} className="absolute inset-0 min-h-0 min-w-0 overflow-hidden">
-      {root && renderNode(root)}
+    <div className="absolute inset-0 flex min-h-0 min-w-0 overflow-hidden">
+      <div ref={containerRef} className="min-h-0 min-w-0 flex-1 overflow-hidden">
+        {root && renderNode(root)}
+      </div>
+      {rightPanel}
     </div>
   );
 }

@@ -2,6 +2,29 @@ findWindow:
   useRegex: Gunakan ekspresi reguler
   invalidRegex: Ekspresi reguler tidak valid
 
+canvasTabs:
+  label: Tab kanvas
+  draft: Draf sementara
+  welcome: Tab baru
+  tools: Panel alat
+  new: Tab baru
+  close: Tutup
+  open: Buka berkas
+  search: Cari
+  ai: Asisten AI
+  settings: Pengaturan
+projectSidebar:
+  label: Alat kanvas
+  attachments: Lampiran
+  tags: Tag
+  outline: Kerangka
+  references: Referensi
+  colors: Pustaka warna
+  background: Latar belakang
+  collapse: Ciutkan bilah samping
+  expand: Perluas bilah samping
+  saveForReferences: Simpan proyek untuk melihat referensi.
+  noAttachments: Belum ada lampiran
 outlinePanel:
   title: Kerangka
   refresh: Muat ulang kerangka
@@ -271,7 +294,64 @@ globalMenu:
     reportBug: "Laporkan Bug: Komentar di Issue #487"
     test: Fitur Tes
 
+clipboard:
+  nodeLinkCopied: Tautan node disalin
+  saveBeforeCopyNodeLink: Simpan proyek sebelum menyalin tautan node
+  nodeLinkType:
+    node: Node
+    section: Bagian
+    text: Node teks
+    link: Node tautan
+    audio: Node audio
+    video: Node video
+    reference: Blok referensi
+    point: Titik penghubung
+    image: Node gambar
+    svg: Node SVG
+    formula: Node rumus
+    stroke: Goresan pena
+  empty: "Papan klip kosong"
+  noText: "Papan klip tidak berisi teks untuk ditempel"
+  unsupportedStructure: "Teks papan klip tidak dapat diubah ke struktur ini"
+  originRequiresGraph: "Salin simpul di Project Graph terlebih dahulu"
+  pasteFailed: "Tidak dapat membaca atau menempel isi papan klip"
+  copyFailed: "Tidak dapat menyalin ke papan klip"
+  cutFailed: "Tidak dapat memotong pilihan"
+  cutChanged: "Konten yang akan dipindahkan telah berubah. Pemotongan dibatalkan. Silakan potong lagi."
+  cutMissingAttachment: "Ada simpul yang kehilangan lampiran. Pilihan tetap berada di kanvas asal."
+  openFailed: "Tidak dapat membuka tautan"
+  saveFailed: "Tidak dapat menyimpan gambar"
+  imageFallback: "Gambar tidak dapat diimpor. Coba ubah ke PNG atau JPEG"
+  svgFallback: "SVG tidak dapat diimpor. Sumber atau alamat berkas disimpan jika tersedia"
+  firstFrame: "Bingkai pertama GIF ditempel"
+  unsupportedFile: "Platform ini hanya menyediakan nama berkas"
+  changePaste: "Ubah format tempel"
+  openFavorites: "Buka palet warna kanvas"
+  expand: "Bentangkan grup"
+  collapse: "Ciutkan grup"
+  lock: "Kunci grup"
+  unlock: "Buka kunci grup"
+  copySvg: "Salin sumber SVG"
+  copyImage: "Salin gambar"
+  openFile: "Buka berkas"
+  openApp: "Buka aplikasi"
+  openLink: "Buka tautan"
+  format:
+    text: "Teks biasa"
+    richText: "Markdown berformat"
+    link: "Simpul tautan"
+    svg: "Simpul SVG"
+    markdown: "Pohon judul Markdown"
+    mermaid: "Diagram alir Mermaid"
+    tree: "Pohon teks berindentasi"
+    graph: "Graf relasi teks"
+  graphObjects: "{{count}} objek Project Graph"
 contextMenu:
+  convertCanvasText: "Ubah ke…"
+  exportSelectedEntityPrgDeepLink: Salin Tautan ke Node
+  linkNodeTitle: Judul tautan
+  linkNodeAddress: Alamat tautan
+  invalidLinkNodeAddress: Masukkan alamat tautan yang valid
   createTextNode: Buat Node Teks
   createConnectPoint: Buat Titik Massa
   packToSection: Kemas sebagai Kotak
@@ -281,13 +361,17 @@ contextMenu:
   toggleSectionCollapse: Alihkan Status Lipat
   changeColor: Ubah Warna
   resetColor: Atur Ulang
+  customColor: Warna Kustom…
+  forceTransparentColor: Gunakan Warna Transparan Penuh
+  pen-stroke-color: Ubah Warna Pena
+  ungroupSection: Pisahkan Grup
   switchMTUEdgeArrow: Alihkan Bentuk Panah
   mtuEdgeArrowOuter: Panah Keluar
   mtuEdgeArrowInner: Panah Masuk
   mtuEdgeArrowNone: Matikan Tampilan Panah
   switchMTUEdgeRenderType: Alihkan Jenis Render
   convertToDirectedEdge: Konversi ke Garis Berarah
-  editUrlNodeLink: Edit Tautan Node URL
+  editUrlNodeLink: Edit tautan
   confirm: OK
   cancel: Batal
 
@@ -394,13 +478,11 @@ settings:
       Saat diaktifkan, menyeret koneksi dengan klik kanan ke area kosong mempertahankan sisi keluarnya node sumber dan menghubungkannya ke sisi berlawanan node teks baru.
       Saat dimatikan, kedua ujung koneksi ini berada di tengah entitas.
   enableRightClickConnect:
-    title: Aktifkan Fungsi Koneksi Klik Kanan
-    description: |
-      Saat diaktifkan, klik kanan entitas lain saat entitas dipilih akan membuat garis secara otomatis, dan menu konteks hanya muncul di area kosong
-      Saat dimatikan, menu dapat dibuka langsung di entitas dengan klik kanan, tidak akan membuat garis otomatis
+    title: Hubungkan dengan satu klik dalam mode Sambung dan Potong
+    description: Pilih simpul sumber lalu klik kiri simpul tujuan dalam mode Sambung dan Potong.
   rightClickConnectEdgeType:
-    title: Jenis Garis Klik Kanan
-    description: Jenis garis default yang dibuat saat menggunakan koneksi klik kanan
+    title: Jenis garis untuk koneksi klik kiri
+    description: Jenis garis yang dibuat dengan satu klik dalam mode Sambung dan Potong.
     options:
       normal: Garis Normal
       arc: Garis Kurva
@@ -670,8 +752,8 @@ settings:
     title: Mode Tempel Clipboard
     description: |
       Pilih teknologi yang digunakan saat menempel konten dari clipboard sistem.
-      Mode "Otomatis" secara otomatis memilih metode terbaik berdasarkan OS (macOS menggunakan Web Clipboard API, yang lain menggunakan Tauri native API).
-      Mode "WebView" selalu menggunakan Web Clipboard API.
+      Mode "Otomatis" memakai papan klip sistem di aplikasi desktop, termasuk berkas dan gambar yang disalin.
+      Mode "WebView" mencoba Web Clipboard API terlebih dahulu, lalu papan klip sistem jika diperlukan.
       Mode "Tauri" selalu menggunakan Tauri native API.
     options:
       auto: Otomatis
@@ -1695,8 +1777,8 @@ controlSettingsGroup:
     title: Ekspor Tautan prg Tampilan Saat Ini
     description: Ekspor tautan protokol prg dengan posisi dan zoom tampilan saat ini
   exportSelectedEntityPrgDeepLink:
-    title: Ekspor Tautan prg Objek Terpilih
-    description: Ekspor tautan protokol prg yang menargetkan objek yang sedang dipilih
+    title: Salin Tautan ke Node
+    description: Salin tautan yang menuju ke node terpilih
   exportCurrentFilePrgDeepLink:
     title: Ekspor Tautan prg File Saat Ini
     description: Ekspor tautan protokol prg untuk file saat ini
@@ -1719,11 +1801,11 @@ controlSettingsGroup:
     title: Generate Keyboard Layout
     description: Generate a keyboard layout image based on current shortcut keys
   generateNodeTreeByText:
-    title: Generate Tree from Text
-    description: Generate tree structure from indented plain text
+    title: Tempel sebagai Pohon Teks Berindentasi
+    description: Buat pohon simpul dari teks berindentasi di papan klip
   generateSub:
-    title: Generate
-    description: Auto-generate node structures from text content
+    title: Tempel sebagai Struktur
+    description: Ubah teks papan klip menjadi graf dalam format pilihan
   importFromFolder:
     title: Import from Folder
     description: Generate nested box diagram from folder structure
@@ -1897,17 +1979,38 @@ visualSettingsGroup:
     title: Pengaturan Latar Belakang
 
 keyBinds:
+  pastePlainText:
+    title: "Tempel sebagai Teks Biasa"
+  cut:
+    title: Potong
+    description: Pindahkan simpul, grup, dan koneksi internal yang dipilih ke papan klip
+  editCanvasText:
+    title: "Edit Teks"
+  openCanvasLink:
+    title: "Buka Tautan"
+  copyCanvasLink:
+    title: "Salin Alamat"
+  copyCanvasAsset:
+    title: "Salin Gambar atau SVG"
+  saveCanvasAsset:
+    title: "Simpan Gambar atau SVG Sebagai"
+  canvasLayoutTools:
+    title: "Perataan dan Tata Letak"
+  canvasTextTools:
+    title: "Alat Teks"
+  canvasObjectTools:
+    title: "Alat Simpul dan Koneksi"
   title: Pengikatan Pintasan
   none: Tidak Ada Pintasan
   generateNodeGraphByText:
-    title: Generate Graph from Text
-    description: Automatically generate a graph structure from plain text relationship descriptions
+    title: Tempel sebagai Graf Relasi Teks
+    description: Buat simpul dan koneksi dari relasi dalam teks papan klip
   generateNodeMermaidByText:
-    title: Generate from Mermaid
-    description: Generate nested structure from Mermaid format text
+    title: Tempel sebagai Diagram Alir Mermaid
+    description: Buat simpul dan koneksi yang dapat diedit dari sumber Mermaid di papan klip
   generateNodeTreeByMarkdown:
-    title: Generate Tree from Markdown
-    description: Generate tree structure from Markdown heading hierarchy
+    title: Tempel sebagai Pohon Judul Markdown
+    description: Buat pohon simpul dari hierarki judul Markdown di papan klip
   openAttachmentsWindow:
     title: Open Attachments Manager
     description: Open the attachments manager window
@@ -2577,17 +2680,17 @@ keyBinds:
       Hanya berlaku untuk node teks, mode auto: input teks tidak dapat memisah baris otomatis, mode manual: lebar adalah lebar kotak, lebihan lebar memisah baris otomatis
       Catatan tombol pintas default: t singkatan dari transform (transformasi/penyesuaian)
   decreaseFontSize:
-    title: Kurangi Ukuran Font
-    description: Kurangi ukuran font node teks dan LaTeX yang dipilih.
+    title: Perkecil Node
+    description: Perkecil node yang dipilih. Ukuran font teks dan rumus ikut berubah.
   increaseFontSize:
-    title: Tingkatkan Ukuran Font
-    description: Tingkatkan ukuran font node teks dan LaTeX yang dipilih.
+    title: Perbesar Node
+    description: Perbesar node yang dipilih. Ukuran font teks dan rumus ikut berubah.
   decreaseFontSizeAndSpacing:
-    title: Kurangi Ukuran Font dan Jarak Node
-    description: Kurangi ukuran font dan jarak antar node yang dipilih secara bersamaan.
+    title: Perkecil Node dan Jarak
+    description: Kurangi ukuran dan jarak antar node yang dipilih secara bersamaan.
   increaseFontSizeAndSpacing:
-    title: Tingkatkan Ukuran Font dan Jarak Node
-    description: Tingkatkan ukuran font dan jarak antar node yang dipilih secara bersamaan.
+    title: Perbesar Node dan Jarak
+    description: Tingkatkan ukuran dan jarak antar node yang dipilih secara bersamaan.
   setFontFamily:
     title: Atur Font Family
     description: Atur CSS font-family kustom untuk node teks yang dipilih. Kosongkan untuk kembali ke font bawaan.

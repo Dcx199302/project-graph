@@ -188,45 +188,41 @@ export class StageExportSvg {
     if (node.isHiddenBySectionCollapse) {
       return <></>;
     }
-    const textColor =
-      node.color.a === 1
-        ? colorInvert(node.color)
-        : colorInvert(this.project.stageStyleManager.currentStyle.Background);
-    const displayUrl = node.url.length > 35 ? node.url.slice(0, 35) + "..." : node.url;
-
-    // 获取详细信息数据属性
-    const detailsData = this.getEntityDetailsDataAttribute(node);
+    const style = this.project.stageStyleManager.currentStyle;
+    const border = style.StageObjectBorder;
+    const fill = node.color.a === 0 ? border.toNewAlpha(0.06) : node.color;
+    const textColor = colorInvert(node.color.a === 1 ? node.color : style.Background);
+    const icon = node.iconRectangle;
 
     return (
-      <g data-details={detailsData}>
-        {/* 节点主体矩形 */}
-        {SvgUtils.rectangle(
-          node.rectangle,
-          node.color,
-          this.project.stageStyleManager.currentStyle.StageObjectBorder,
-          2,
-        )}
-        {/* 标题 */}
-        {SvgUtils.textFromLeftTop(
-          node.title,
-          node.rectangle.leftTop.add(new Vector(0, Renderer.NODE_PADDING / 2)),
-          Renderer.FONT_SIZE,
-          textColor,
-        )}
-        {/* 分界线 */}
-        {SvgUtils.dashedLine(
-          node.rectangle.location.add(new Vector(0, UrlNode.titleHeight)),
-          node.rectangle.location.add(new Vector(node.rectangle.size.x, UrlNode.titleHeight)),
-          textColor,
-          1,
-        )}
-        {/* URL */}
-        {SvgUtils.textFromLeftTop(
-          displayUrl,
-          node.rectangle.location.add(new Vector(0, UrlNode.titleHeight + Renderer.NODE_PADDING / 2)),
-          Renderer.FONT_SIZE * 0.5,
-          textColor,
-        )}
+      <g data-details={this.getEntityDetailsDataAttribute(node)}>
+        <title>{node.displayTitle}</title>
+        {SvgUtils.rectangle(node.rectangle, fill, border.toNewAlpha(0.32), 1.5 * node.cardScale)}
+        <text
+          x={node.rectangle.left + node.padding}
+          y={node.rectangle.center.y}
+          dominantBaseline="central"
+          fontSize={node.titleSize}
+          fontWeight={UrlNode.titleWeight}
+          fontFamily={Settings.defaultFontFamily}
+          fill={textColor.toString()}
+        >
+          {node.cardTitle}
+        </text>
+        <g transform={`translate(${icon.left} ${icon.top}) scale(${node.cardScale})`}>
+          <rect width={UrlNode.iconSize} height={UrlNode.iconSize} rx={8} fill={textColor.toNewAlpha(0.1).toString()} />
+          {UrlNode.arrowPaths.map((points, index) => (
+            <polyline
+              key={index}
+              points={points.map(([x, y]) => `${x},${y}`).join(" ")}
+              fill="none"
+              stroke={textColor.toString()}
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))}
+        </g>
         {this.dumpEntityDetails(node)}
       </g>
     );

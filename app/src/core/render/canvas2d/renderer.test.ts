@@ -38,6 +38,7 @@ it("paints the resized canvas immediately, even when regular rendering is paused
     camera: { currentScale: 1, location: Vector.getZero(), shakeLocation: Vector.getZero() },
     stageStyleManager: { currentStyle: { Background: Color.White } },
     shapeRenderer: { renderRect: renderBackground },
+    stageObjectColorManager: { renderWithColorPreview: (render: () => void) => render() },
     stageManager: { getSelectedStageObjects: () => [], getAssociations: () => [] },
     entityRenderer: {
       renderAllSectionsBackground: vi.fn(),

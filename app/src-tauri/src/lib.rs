@@ -8,6 +8,8 @@ pub mod project_reference_store;
 #[cfg(target_os = "windows")]
 mod custom_drag_drop;
 mod project_runtime_bridge;
+#[cfg(desktop)]
+mod stage_clipboard;
 
 pub mod ownership_helper {
     pub use crate::project_ownership::{
@@ -121,6 +123,14 @@ pub fn run() {
             write_stderr,
             exit,
             take_pending_open_files,
+            #[cfg(desktop)]
+            stage_clipboard::read_stage_clipboard,
+            #[cfg(desktop)]
+            stage_clipboard::read_stage_copy_id,
+            #[cfg(desktop)]
+            stage_clipboard::read_stage_clipboard_image,
+            #[cfg(desktop)]
+            stage_clipboard::write_stage_clipboard,
             project_ownership::acquire_desktop_project_ownership,
             project_ownership::acquire_desktop_project_ownership_for_save,
             project_ownership::make_desktop_project_ownership_connectable,

@@ -21,7 +21,6 @@ import { Line } from "@graphif/shapes";
  * 连线控制器
  * 目前的连接方式：
  * 拖连（可多重）、
- * 左右键点连：右键有点问题
  * 折连、
  * 拖拽再生连（可多重）、
  */
@@ -45,7 +44,6 @@ export class ControllerNodeConnectionClass extends ControllerClass {
 
   private onControlKeyUp = (event: KeyboardEvent) => {
     if (isMac && event.key === "Control" && this._isControlKeyDown && Settings.macEnableControlToCut) {
-      this._isControlKeyDown = false;
       // 模拟鼠标松开事件
       const fakeMouseEvent = new MouseEvent("mouseup", {
         button: 2,
@@ -53,6 +51,7 @@ export class ControllerNodeConnectionClass extends ControllerClass {
         clientY: MouseLocation.vector().y,
       });
       this.mouseup(fakeMouseEvent);
+      this._isControlKeyDown = false;
       this.project.controller.isMouseDown[2] = false;
     }
   };
@@ -72,11 +71,7 @@ export class ControllerNodeConnectionClass extends ControllerClass {
       this._controlKeyEventRegistered = false;
     }
   }
-  /**
-   * 仅限在当前文件中使用的记录
-   * 右键点击的位置，仅用于连接检测按下位置和抬起位置是否重叠
-   */
-  private _lastRightMousePressLocation: Vector = new Vector(0, 0);
+  private pressViewLocation = Vector.getZero();
   private sourceFontScaleLevel?: number;
 
   private _isUsing: boolean = false;
@@ -181,9 +176,8 @@ export class ControllerNodeConnectionClass extends ControllerClass {
   }
 
   private onMouseDown(event: MouseEvent) {
-    const pressWorldLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
-
-    this._lastRightMousePressLocation = pressWorldLocation.clone();
+    this.pressViewLocation = new Vector(event.clientX, event.clientY);
+    const pressWorldLocation = this.project.renderer.transformView2World(this.pressViewLocation);
 
     // 清空之前的轨迹记录
     this.mouseLocations = [pressWorldLocation.clone()];
@@ -357,8 +351,16 @@ export class ControllerNodeConnectionClass extends ControllerClass {
   }
 
   private mouseUp(event: MouseEvent) {
-    const releaseWorldLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
+    const releaseViewLocation = new Vector(event.clientX, event.clientY);
+    const releaseWorldLocation = this.project.renderer.transformView2World(releaseViewLocation);
     const releaseTargetEntity = this.project.stageManager.findConnectableEntityByLocation(releaseWorldLocation);
+    // 鼠标右键已经由 ControllerInput 判定为拖拽，左键模式和模拟右键在这里处理单击。
+    if ((event.button === 0 || this._isControlKeyDown) && releaseViewLocation.distance(this.pressViewLocation) <= 5) {
+      if (event.button === 0 && releaseTargetEntity) this.connectByLeftClick(releaseTargetEntity);
+      this.clear();
+      this.project.controller.setCursorName(CursorNameEnum.Default);
+      return;
+    }
 
     // 检查释放的实体是否是背景图片
     if (releaseTargetEntity instanceof ImageNode && (releaseTargetEntity as ImageNode).isBackground) {
@@ -391,32 +393,7 @@ export class ControllerNodeConnectionClass extends ControllerClass {
 
     // 结束连线
     if (releaseTargetEntity !== null) {
-      if (releaseTargetEntity.isSelected) {
-        // 如果鼠标释放的节点上是已经选中的节点
-        // 区分是拖拽松开连线还是点击松开连线
-        if (releaseWorldLocation.distance(this._lastRightMousePressLocation) < 5) {
-          // 距离过近，说明是点击事件，不触发连接，让右键菜单触发
-        } else {
-          // 距离足够远，说明是拖拽事件，完成连线
-          if (this.connectToEntity) {
-            this.dragMultiConnect(this.connectToEntity, sourceDirection, targetDirection);
-          }
-        }
-      } else {
-        // 在目标节点上弹起
-
-        // 区分是拖拽松开连线还是点击松开连线
-        if (releaseWorldLocation.distance(this._lastRightMousePressLocation) < 5) {
-          // 距离过近，说明是点击事件，而不是拖拽事件
-          // 这个可能歪打误撞地被用户触发
-          this.clickMultiConnect(releaseWorldLocation);
-        } else {
-          // 鼠标在待连接节点上抬起
-          if (this.connectToEntity) {
-            this.dragMultiConnect(this.connectToEntity, sourceDirection, targetDirection);
-          }
-        }
-      }
+      this.dragMultiConnect(releaseTargetEntity, sourceDirection, targetDirection);
     } else {
       // 鼠标在空白位置抬起
       // 额外复制一个数组，因为回调函数执行前，这个数组已经被清空了
@@ -575,43 +552,27 @@ export class ControllerNodeConnectionClass extends ControllerClass {
     }
   }
 
-  /**
-   * 一种更快捷的连接方法: 节点在选中状态下右键其它节点直接连接，不必拖动
-   * issue #135
-   * @param releaseWorldLocation
-   */
-  private clickMultiConnect(releaseWorldLocation: Vector) {
-    // 检查是否启用了右键点击连线功能
-    if (!Settings.enableRightClickConnect) {
+  private connectByLeftClick(target: ConnectableEntity) {
+    const stage = this.project.stageManager;
+    const isLocked = (entity: ConnectableEntity) => this.project.sectionMethods.isObjectBeLockedBySection(entity);
+    if (
+      !Settings.enableRightClickConnect ||
+      Settings.viewerMode ||
+      target.isSelected ||
+      isLocked(target) ||
+      (target instanceof ImageNode && target.isBackground)
+    )
       return;
-    }
-
-    // 右键点击位置和抬起位置重叠，说明是右键单击事件，没有发生拖拽现象
-    const releaseTargetEntity = this.project.stageManager.findConnectableEntityByLocation(releaseWorldLocation);
-    if (!releaseTargetEntity) {
-      return;
-    }
-
-    // 检查目标实体是否是背景图片
-    if (releaseTargetEntity instanceof ImageNode && (releaseTargetEntity as ImageNode).isBackground) {
-      return;
-    }
-    const selectedEntities = this.project.stageManager.getConnectableEntity().filter((entity) => entity.isSelected);
-    // 还要保证当前舞台有节点被选中
-    // 连线
-    const isArcEdge = Settings.rightClickConnectEdgeType === "arc";
-    this.project.stageManager.connectMultipleEntities(
-      selectedEntities,
-      releaseTargetEntity,
+    const sources = stage.getConnectableEntity().filter((node) => node.isSelected && !isLocked(node));
+    stage.connectMultipleEntities(
+      sources,
+      target,
       false,
       undefined,
       undefined,
-      isArcEdge,
+      Settings.rightClickConnectEdgeType === "arc",
     );
-
-    for (const selectedEntity of selectedEntities) {
-      this.addConnectEffect(selectedEntity, releaseTargetEntity);
-    }
+    for (const source of sources) this.addConnectEffect(source, target);
   }
 
   private clear() {

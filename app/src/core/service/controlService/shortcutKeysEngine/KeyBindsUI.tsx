@@ -113,9 +113,13 @@ export namespace KeyBindsUI {
     return bindingAvailability(getUIKeyBind(id), project);
   }
 
-  function bindingAvailability(keyBind?: UIKeyBind, project?: Project, source?: "toolbar"): boolean | Promise<boolean> {
-    if (!keyBind?.isEnabled) return false;
-    const when = source === "toolbar" ? (keyBind.toolbarWhen ?? keyBind.when) : keyBind.when;
+  function bindingAvailability(
+    keyBind?: UIKeyBind,
+    project?: Project,
+    source?: "toolbar" | "menu",
+  ): boolean | Promise<boolean> {
+    if (!keyBind || (!keyBind.isEnabled && source !== "menu")) return false;
+    const when = source ? (keyBind.toolbarWhen ?? keyBind.when) : keyBind.when;
     return when(project);
   }
 
@@ -123,13 +127,17 @@ export namespace KeyBindsUI {
     return bindingAvailability(getUIKeyBind(id), project, "toolbar");
   }
 
-  export async function execute(id: string, project = getActiveProject(), source?: "toolbar"): Promise<boolean> {
+  export async function execute(
+    id: string,
+    project = getActiveProject(),
+    source?: "toolbar" | "menu",
+  ): Promise<boolean> {
     const keyBind = getUIKeyBind(id);
     if (!keyBind) return false;
     const allowed = bindingAvailability(keyBind, project, source);
-    if (!(source === "toolbar" && typeof allowed === "boolean" ? allowed : await allowed)) return false;
+    if (!(source && typeof allowed === "boolean" ? allowed : await allowed)) return false;
     const actionProject = keyBind.id.startsWith("ext:") && project ? proxy(project) : project;
-    await (source ? keyBind.onPress(actionProject, source) : keyBind.onPress(actionProject));
+    await (source ? keyBind.onPress(actionProject, "toolbar") : keyBind.onPress(actionProject));
     if (keyBind.onRelease) {
       await new Promise((resolve) => setTimeout(resolve, 100));
       await keyBind.onRelease(actionProject);
@@ -238,6 +246,7 @@ export namespace KeyBindsUI {
     const reverseEdgesShortcutMigrated = (await store.get<boolean>("reverseEdgesShortcutMigrated")) === true;
     const tidyTreeShortcutMigrated = (await store.get<boolean>("tidyTreeShortcutMigrated")) === true;
     const fontSizeShortcutsMigrated = (await store.get<boolean>("fontSizeShortcutsMigrated")) === true;
+    const pasteOriginShortcutMigrated = (await store.get<boolean>("pasteOriginShortcutMigrated")) === true;
     const previousToolbarKeys = new Map([
       ["packEntityToSection", isMac ? "M-g" : "C-g"],
       ["createTwinTextNode", "y"],
@@ -282,6 +291,14 @@ export namespace KeyBindsUI {
       }
       const previousToolbarKey = previousToolbarKeys.get(keybind.id);
       const previousDirectionalKey = previousDirectionalKeys.get(keybind.id);
+      if (
+        !pasteOriginShortcutMigrated &&
+        keybind.id === "pasteWithOriginLocation" &&
+        [platformKey("C-S-v"), platformKey("S-C-v")].includes(key)
+      ) {
+        key = "";
+        await store.set(keybind.id, { key, isEnabled });
+      }
       if (!directionalShortcutsMigrated && previousDirectionalKey && key === platformKey(previousDirectionalKey)) {
         key = platformKey(keybind.defaultKey);
         await store.set(keybind.id, { key, isEnabled });
@@ -325,6 +342,7 @@ export namespace KeyBindsUI {
     if (!reverseEdgesShortcutMigrated) await store.set("reverseEdgesShortcutMigrated", true);
     if (!tidyTreeShortcutMigrated) await store.set("tidyTreeShortcutMigrated", true);
     if (!fontSizeShortcutsMigrated) await store.set("fontSizeShortcutsMigrated", true);
+    if (!pasteOriginShortcutMigrated) await store.set("pasteOriginShortcutMigrated", true);
     await store.save();
   }
   /**
@@ -598,11 +616,13 @@ export namespace KeyBindsUI {
 
   /**
    * 检查是否应该处理键盘事件
-   * 当有文本输入元素获得焦点时，不处理键盘事件
+   * 使用设置弹窗、AI 面板或文本输入时，暂停处理工作区快捷键
    */
   export function shouldProcessKeyboardEvent() {
     const focused = document.activeElement;
     return !(
+      document.querySelector(':is([data-pg-settings-dialog], [data-pg-ai-dialog])[data-state="open"]') ||
+      focused?.closest("[data-pg-ai-panel]") ||
       focused?.tagName === "INPUT" ||
       focused?.tagName === "TEXTAREA" ||
       (focused instanceof HTMLElement && focused.isContentEditable) ||
@@ -701,6 +721,36 @@ export namespace KeyBindsUI {
     if (["control", "alt", "shift", "meta"].includes(event.key.toLowerCase())) return;
 
     const activeProject = getFocusedProject();
+    const standardClipboardKey =
+      (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey;
+    const key = event.key.toLowerCase();
+    if (
+      activeProject?.keyboardOnlyEngine?.isOpenning() &&
+      standardClipboardKey &&
+      (key === "v" || ((key === "c" || key === "x") && !event.shiftKey))
+    ) {
+      const id = key === "x" ? "cut" : key === "c" ? "copy" : event.shiftKey ? "pastePlainText" : "paste";
+      const binding = getUIKeyBind(id);
+      const shortcut = binding?.key.trim();
+      const parsed = shortcut && !shortcut.includes(" ") ? parseSingleEmacsKey(shortcut) : undefined;
+      const matches =
+        binding?.isEnabled &&
+        parsed?.key === key &&
+        parsed.control === event.ctrlKey &&
+        parsed.meta === event.metaKey &&
+        parsed.shift === event.shiftKey &&
+        !parsed.alt;
+      if (binding && (!matches || binding.when(activeProject) === true)) {
+        // 画布快捷键在异步分发前拦截，避免 WebView 再执行一次系统粘贴。
+        event.preventDefault();
+        if (matches) {
+          userEventQueue.clear();
+          cancelPendingToggle();
+          if (!event.repeat) void binding.onPress(activeProject);
+          return;
+        }
+      }
+    }
     if (activeProject && isMac && event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "z") {
       // macOS 原生编辑菜单可能撤销已失焦文本框中的内容，必须在异步检查前拦截。
       event.preventDefault();

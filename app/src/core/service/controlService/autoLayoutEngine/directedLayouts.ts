@@ -227,6 +227,7 @@ export type DiagramPlan = {
   roots: Set<string>;
   horizontalRibs: ReadonlySet<string>;
   sourceArrowClearances: ReadonlyMap<string, number>;
+  targetLabelSpaces: ReadonlyMap<string, Vector>;
   preferredRoot?: string;
   allowSpanningTree: boolean;
 };
@@ -283,7 +284,7 @@ function layoutOrthogonalTree(
   root: string,
   rectangles: Rectangles,
   children: Links,
-  { mindMapSides: sides, sourceArrowClearances }: DiagramPlan,
+  { mindMapSides: sides, sourceArrowClearances, targetLabelSpaces }: DiagramPlan,
   spacingScale: number,
   direction?: TreeDiagramDirection,
 ): Map<string, Rectangle> {
@@ -293,8 +294,15 @@ function layoutOrthogonalTree(
   }
   const rowGap = 28 * spacingScale;
   const levelGap = 72;
-  const gapAfter = (id: string) =>
-    Math.max(levelGap * spacingScale, Math.min(levelGap, 2 * (sourceArrowClearances.get(id) ?? 0)));
+  const gapAfter = (id: string, next: Iterable<string>) => {
+    let gap = Math.max(levelGap * spacingScale, Math.min(levelGap, 2 * (sourceArrowClearances.get(id) ?? 0)));
+    for (const child of next) {
+      const space = targetLabelSpaces.get(child);
+      // 折线末段只占层间距的一半。
+      if (space) gap = Math.max(gap, 2 * (vertical ? space.y : space.x));
+    }
+    return gap;
+  };
   const rootRect = rectangles.get(root)!;
   const depths = new Map([[root, 0]]);
   const spans: number[] = [];
@@ -302,8 +310,9 @@ function layoutOrthogonalTree(
   const ordered = [root];
   for (const node of ordered) {
     const depth = depths.get(node)!;
-    if (vertical) spans[depth] = Math.max(spans[depth] ?? 0, rectangles.get(node)!.width + gapAfter(node));
-    for (const child of children.get(node)!) {
+    const next = children.get(node)!;
+    if (vertical) spans[depth] = Math.max(spans[depth] ?? 0, rectangles.get(node)!.width + gapAfter(node, next));
+    for (const child of next) {
       ordered.push(child);
       depths.set(child, depth + 1);
     }
@@ -338,12 +347,11 @@ function layoutOrthogonalTree(
   const pending: { id: string; x: number; top: number; side: TreeDiagramDirection }[] = [];
   const enqueue = (ids: ReadonlySet<string> | string[], parentId: string, side: TreeDiagramDirection) => {
     const parent = placements.get(parentId)!;
-    const gap = gapAfter(parentId);
     const x = vertical
       ? levels[depths.get(parentId)! + 1]
       : side === Direction.Left
-        ? parent.left - gap
-        : parent.right + gap;
+        ? parent.left - gapAfter(parentId, ids)
+        : parent.right + gapAfter(parentId, ids);
     let top = parent.center.y - stackHeight(ids) / 2;
     for (const id of ids) {
       pending.push({ id, x, top, side });
@@ -399,17 +407,18 @@ function layoutFishboneTree(
   }
   if (ordered.length !== rectangles.size) return;
 
-  const { routes, directions, sourceArrowClearances } = plan;
+  const { routes, directions, sourceArrowClearances, targetLabelSpaces } = plan;
   const rowGap = 24 * spacingScale;
   const columnGap = 64;
   const columnSpacing = columnGap * spacingScale;
   const spineGap = 48 * spacingScale;
   // 起点字号较大时，仍给箭头后面的线段留出空间。
-  const branchGap = Math.max(spineGap, (sourceArrowClearances.get(root) ?? 32) + 16 * spacingScale);
+  const minBranchGap = Math.max(spineGap, (sourceArrowClearances.get(root) ?? 32) + 16 * spacingScale);
   const placements = new Map([[root, rectangles.get(root)!]]);
   for (const direction of [Direction.Right, Direction.Left, Direction.Down, Direction.Up]) {
     const ribs = [...outgoing.get(root)!].filter((id) => (directions.get(id) ?? Direction.Right) === direction);
     if (!ribs.length) continue;
+    const isVertical = direction === Direction.Down || direction === Direction.Up;
     const sizeInAxis = (id: string) => fishboneAxisRectangle(rectangles.get(id)!, direction);
     const heightsInAxis = new Map<string, number>();
     const nodes = [...ribs];
@@ -430,7 +439,8 @@ function layoutFishboneTree(
       const sign = side === 0 ? -1 : 1;
       const ribRect = sizeInAxis(rib);
       let left = Math.max(nextLeft[side], lastTap + spineGap - ribRect.width / 2);
-      const isVertical = direction === Direction.Down || direction === Direction.Up;
+      const labelSpace = targetLabelSpaces.get(rib);
+      const branchGap = Math.max(minBranchGap, (isVertical ? labelSpace?.x : labelSpace?.y) ?? 0);
       routes.set(rib, "spine");
       directions.set(rib, direction);
       if (isVertical && horizontalRibs?.has(rib) && outgoing.get(rib)!.size) {
@@ -465,7 +475,14 @@ function layoutFishboneTree(
         const arrowClearance = sourceArrowClearances.get(item.id) ?? 0;
         // 鱼肋的末段还包含起点节点的半宽，细枝只用到列间距的一半。
         const arrowGap = isRib ? (arrowClearance - rect.width / 2) / (1 - fishboneRibBendRatio) : 2 * arrowClearance;
-        const childGap = Math.max(columnSpacing, Math.min(columnGap, arrowGap));
+        let childGap = Math.max(columnSpacing, Math.min(columnGap, arrowGap));
+        for (const child of outgoing.get(item.id)!) {
+          const space = targetLabelSpaces.get(child);
+          if (!space) continue;
+          const labelLength = isVertical ? space.y : space.x;
+          const gap = isRib ? (labelLength - rect.width / 2) / (1 - fishboneRibBendRatio) : 2 * labelLength;
+          childGap = Math.max(childGap, gap);
+        }
         let distance = item.distance + (isRib ? height + rowGap : 0);
         for (const child of outgoing.get(item.id)!) {
           routes.set(child, isRib ? "rib" : "twig");

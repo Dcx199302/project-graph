@@ -9,9 +9,8 @@ import { MediaNode } from "@/core/stage/stageObject/entity/MediaNode";
 import { MediaPlaybackManager } from "@/core/service/mediaPlaybackService/MediaPlaybackManager";
 import { isMac } from "@/utils/platform";
 import { Vector } from "@graphif/data-structures";
-import { open } from "@tauri-apps/plugin-shell";
+import { openLinkNode } from "@/utils/externalOpen";
 import { MouseLocation } from "../../MouseLocation";
-import { Renderer } from "@/core/render/canvas2d/renderer";
 import LatexEditWindow from "@/sub/LatexEditWindow";
 /**
  * 包含编辑节点文字，编辑详细信息等功能的控制器
@@ -29,12 +28,10 @@ export class ControllerNodeEditClass extends ControllerClass {
     if (event.button !== 0) return;
     this.lastMouseDownClientLocation = new Vector(event.clientX, event.clientY);
     if (MediaPlaybackManager.hasActive()) {
-      const pressLocation = this.project.renderer.transformView2World(
-        new Vector(event.clientX, event.clientY),
-      );
-      const activeEnt = this.project.stageManager.getEntities().find(
-        (e) => e instanceof MediaNode && MediaPlaybackManager.isActive(e as MediaNode),
-      );
+      const pressLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
+      const activeEnt = this.project.stageManager
+        .getEntities()
+        .find((e) => e instanceof MediaNode && MediaPlaybackManager.isActive(e as MediaNode));
       if (activeEnt instanceof MediaNode && !activeEnt.collisionBox.isContainsPoint(pressLocation)) {
         MediaPlaybackManager.stop();
       }
@@ -66,12 +63,13 @@ export class ControllerNodeEditClass extends ControllerClass {
     } else if (clickedEntity instanceof LatexNode) {
       this.editLatexNode(clickedEntity);
     } else if (clickedEntity instanceof UrlNode) {
-      const diffNodeLeftTopLocation = pressLocation.subtract(clickedEntity.rectangle.leftTop);
-      if (diffNodeLeftTopLocation.y < UrlNode.titleHeight) {
-        this.editUrlNodeTitle(clickedEntity);
-      } else {
-        // 跳转链接
-        open(clickedEntity.url);
+      if (clickedEntity.iconRectangle.isPointIn(pressLocation)) {
+        await openLinkNode(clickedEntity, this.project);
+      } else if (
+        this.project.copyEngine.canPaste &&
+        !this.project.sectionMethods.isObjectBeLockedBySection(clickedEntity)
+      ) {
+        this.project.emit("edit-link-node", clickedEntity, false);
       }
     } else if (clickedEntity instanceof ReferenceBlockNode) {
       // 双击引用块跳转到源头
@@ -107,7 +105,11 @@ export class ControllerNodeEditClass extends ControllerClass {
         this.project.controllerUtils.editNodeDetails(entity);
         return;
       }
-      if (entity instanceof MediaNode && !entity.isHiddenBySectionCollapse && entity.collisionBox.isContainsPoint(pressLocation)) {
+      if (
+        entity instanceof MediaNode &&
+        !entity.isHiddenBySectionCollapse &&
+        entity.collisionBox.isContainsPoint(pressLocation)
+      ) {
         const dragDistance = this.lastMouseDownClientLocation
           ? new Vector(event.clientX, event.clientY).subtract(this.lastMouseDownClientLocation).magnitude()
           : 0;
@@ -145,37 +147,6 @@ export class ControllerNodeEditClass extends ControllerClass {
       }
     }
   };
-
-  private editUrlNodeTitle(clickedUrlNode: UrlNode) {
-    this.project.controller.isCameraLocked = true;
-    // 停止摄像机漂移
-    this.project.camera.stopImmediately();
-    // 编辑节点
-    clickedUrlNode.isEditingTitle = true;
-    this.project.inputElement
-      .input(
-        this.project.renderer
-          .transformWorld2View(clickedUrlNode.rectangle.location)
-          .add(Vector.same(Renderer.NODE_PADDING).multiply(this.project.camera.currentScale)),
-        clickedUrlNode.title,
-        (text) => {
-          clickedUrlNode?.rename(text);
-        },
-        {
-          fontSize: `${Renderer.FONT_SIZE * this.project.camera.currentScale}px`,
-          backgroundColor: "transparent",
-          color: this.project.stageStyleManager.currentStyle.StageObjectBorder.toString(),
-          outline: "none",
-          marginTop: `${-8 * this.project.camera.currentScale}px`,
-          width: "100vw",
-        },
-      )
-      .then(() => {
-        clickedUrlNode.isEditingTitle = false;
-        this.project.controller.isCameraLocked = false;
-        this.project.historyManager.recordStep();
-      });
-  }
 
   /**
    * 编辑 LaTeX 公式节点（双击时调用）

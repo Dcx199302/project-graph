@@ -4,31 +4,27 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } 
 import { Dialog } from "@/components/ui/dialog";
 import { Popover } from "@/components/ui/popover";
 import { Project, ProjectState } from "@/core/Project";
-import { createSubWindow } from "@/core/subWindowOpen";
-import { activeResourceTabAtom } from "@/state";
-import { Vector } from "@graphif/data-structures";
-import { Rectangle } from "@graphif/shapes";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readFile, writeFile } from "@tauri-apps/plugin-fs";
-import { useAtom } from "jotai";
 import { BrushCleaning, FileOutput, Plus, RefreshCcw, Trash } from "lucide-react";
 import mime from "mime";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useTranslation } from "react-i18next";
 
-export default function AttachmentsWindow() {
-  const [tab] = useAtom(activeResourceTabAtom);
-  const project = tab instanceof Project ? tab : undefined;
-  if (!project) return <></>;
-  const [attachments, setAttachments] = useState(new Map<string, Blob>());
+export default function AttachmentsWindow({ project }: { project: Project }) {
+  const { t } = useTranslation("projectSidebar");
+  const [attachments, setAttachments] = useState(() => new Map(project.attachments));
   const [urls, setUrls] = useState(new Map<string, string>());
 
-  function refresh() {
-    setAttachments(project!.attachments);
-  }
+  const refresh = useCallback(() => setAttachments(new Map(project.attachments)), [project]);
   useEffect(() => {
     refresh();
-  }, []);
+    project.on("attachment-add", refresh).on("stage-restored", refresh);
+    return () => {
+      project.off("attachment-add", refresh).off("stage-restored", refresh);
+    };
+  }, [project, refresh]);
 
   useEffect(() => {
     const newUrls = new Map<string, string>();
@@ -46,9 +42,10 @@ export default function AttachmentsWindow() {
   }, [attachments]);
 
   return (
-    <div className="flex flex-col gap-2 p-2">
-      <div className="flex gap-3">
+    <div className="flex flex-col gap-3 p-3">
+      <div className="flex flex-wrap gap-1.5">
         <Button
+          size="sm"
           onClick={async () => {
             const path = await open();
             if (!path) return;
@@ -65,7 +62,7 @@ export default function AttachmentsWindow() {
           <Plus />
           添加
         </Button>
-        <Button onClick={refresh} variant="outline">
+        <Button onClick={refresh} variant="ghost" size="sm">
           <RefreshCcw />
           刷新
         </Button>
@@ -88,36 +85,34 @@ export default function AttachmentsWindow() {
               project.projectState = ProjectState.Unsaved;
             }
             toast.success(`已清理 ${deletedCount} 个未被引用的附件`);
-            setTimeout(() => {
-              refresh();
-            }, 500); // TODO: 在windows上未生效
+            refresh();
           }}
           destructive
         >
-          <Button variant="outline">
+          <Button variant="ghost" size="sm">
             <BrushCleaning />
             清理
           </Button>
         </Popover.Confirm>
       </div>
-      <div>
-        <span className="text-xs opacity-50">提示：对着附件右键可进行操作</span>
-      </div>
-
-      {/* 一个又一个的附件展示 */}
-      <div className="flex flex-wrap gap-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+        {attachments.size === 0 && (
+          <p className="text-muted-foreground py-8 text-center text-sm">{t("noAttachments")}</p>
+        )}
         {attachments.entries().map(([id, blob]) => (
           <ContextMenu key={id}>
             {/* 非右键的直接展示部分 */}
             <ContextMenuTrigger>
-              <Card className="gap-2 p-2">
+              <Card className="min-w-0 gap-2 p-2">
                 {/* <Separator /> */}
                 {blob.type.startsWith("image") && (
-                  <img src={urls.get(id)} alt={id} className="max-w-full rounded-lg object-contain" />
+                  <img src={urls.get(id)} alt={id} className="bg-muted h-24 w-full rounded-md object-contain" />
                 )}
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[8px] opacity-50">{id}</span>
-                  <div className="flex flex-wrap gap-x-2 text-sm">
+                  <span className="text-muted-foreground truncate text-xs" title={id}>
+                    {id}
+                  </span>
+                  <div className="flex flex-wrap gap-x-2 text-xs break-all">
                     <span>{blob.type}</span>
                     <span>{formatBytes(blob.size)}</span>
                   </div>
@@ -173,12 +168,3 @@ function formatBytes(bytes: number, decimals = 2): string {
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
 }
-
-AttachmentsWindow.open = () => {
-  createSubWindow("AttachmentsWindow", {
-    title: "附件管理器",
-    contextTarget: "activeResourceTab",
-    children: <AttachmentsWindow />,
-    rect: new Rectangle(new Vector(100, 100), new Vector(300, 600)),
-  });
-};

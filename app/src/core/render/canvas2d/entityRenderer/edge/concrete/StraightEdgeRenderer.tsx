@@ -97,13 +97,14 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
     }
   }
 
-  public renderNormalState(edge: LineEdge, segments = [edge.bodyLine]): void {
+  public renderNormalState(edge: LineEdge, layoutLines?: Line[]): void {
     // 直线绘制
     const edgeColor = edge.color.equals(Color.Transparent)
       ? this.project.stageStyleManager.currentStyle.StageObjectBorder
       : edge.color;
 
     const edgeWidth = edge.edgeWidth;
+    const segments = layoutLines ?? [edge.bodyLine];
     const last = segments.at(-1)!;
     const scaledWidth = edgeWidth * this.project.camera.currentScale;
     const arrowType = edge.arrowType || "default";
@@ -128,33 +129,47 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
       );
     }
 
-    this.project.edgeRenderer.renderLabel(edge, last.midPoint(), edge.textFontSize, edgeColor, "outlined");
+    this.project.edgeRenderer.renderLabel(
+      edge,
+      (layoutLines && edge.getLayoutLabelCenter(layoutLines)) ?? last.midPoint(),
+      edge.textFontSize,
+      edgeColor,
+      "outlined",
+    );
     if (this.shouldRenderTargetArrow(edge)) {
       // 画箭头
       this.renderArrowHead(edge, direction, arrowEnd.clone(), 8 * edgeWidth, segments[0]);
     }
   }
 
-  public getNormalStageSvg(edge: LineEdge, segments = [edge.bodyLine]): React.ReactNode {
+  public getNormalStageSvg(edge: LineEdge, layoutLines?: Line[]): React.ReactNode {
     const edgeColor = edge.color.equals(Color.Transparent)
       ? this.project.stageStyleManager.currentStyle.StageObjectBorder
       : edge.color;
+    const segments = layoutLines ?? [edge.bodyLine];
     const line = segments.at(-1)!;
-    const lineBody = segments.map(({ start, end }) => SvgUtils.line(start, end, edgeColor, 2));
+    const width = layoutLines ? edge.edgeWidth : 2;
+    const lineBody = segments.map(({ start, end }) => SvgUtils.line(start, end, edgeColor, width));
 
     let textNode: React.ReactNode = <></>;
     if (edge.text.trim() !== "") {
       textNode = SvgUtils.textFromCenterWithStroke(
         edge.text,
-        line.midPoint(),
+        (layoutLines && edge.getLayoutLabelCenter(layoutLines)) ?? line.midPoint(),
         edge.textFontSize,
         edgeColor,
         this.project.stageStyleManager.currentStyle.Background,
+        layoutLines !== undefined,
       );
     }
     // 加箭头
     const arrowHead = this.shouldRenderTargetArrow(edge)
-      ? this.project.edgeRenderer.generateArrowHeadSvg(line.end.clone(), line.direction().normalize(), 15, edgeColor)
+      ? this.project.edgeRenderer.generateArrowHeadSvg(
+          line.end.clone(),
+          line.direction().normalize(),
+          layoutLines ? 8 * width : 15,
+          edgeColor,
+        )
       : null;
     return (
       <>

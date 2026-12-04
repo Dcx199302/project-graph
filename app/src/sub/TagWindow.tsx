@@ -14,11 +14,7 @@ import { toast } from "sonner";
  * 标签相关面板
  * @param param0
  */
-export default function TagWindow() {
-  const [tab] = useAtom(activeResourceTabAtom);
-  const project = tab instanceof Project ? tab : undefined;
-  if (!project) return <></>;
-
+export default function TagWindow({ project }: { project: Project }) {
   const [tagNameList, setTagNameList] = React.useState<
     { tagName: string; uuid: string; color: [number, number, number, number] }[]
   >([]);
@@ -27,13 +23,15 @@ export default function TagWindow() {
   // 是否开启透视
   const [isPerspective, setIsPerspective] = React.useState(false);
 
-  function refreshTagNameList() {
-    setTagNameList(project!.tagManager.refreshTagNamesUI());
-  }
+  const refreshTagNameList = React.useCallback(() => setTagNameList(project.tagManager.refreshTagNamesUI()), [project]);
 
   React.useEffect(() => {
     refreshTagNameList();
-  }, [project]);
+    project.on("stage-commit", refreshTagNameList).on("stage-restored", refreshTagNameList);
+    return () => {
+      project.off("stage-commit", refreshTagNameList).off("stage-restored", refreshTagNameList);
+    };
+  }, [project, refreshTagNameList]);
 
   const handleMoveCameraToTag = (tagUUID: string) => {
     return () => {
@@ -59,6 +57,7 @@ export default function TagWindow() {
       project.stageManager.getSelectedAssociations().length === 0
     ) {
       toast.error("请先选中舞台上的物体, 选中后再点此按钮，即可添标签");
+      return;
     }
     project.tagManager.changeTagBySelected();
     project.controller.resetCountdownTimer();
@@ -66,11 +65,17 @@ export default function TagWindow() {
   };
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex justify-center gap-2">
+    <div className="flex h-full flex-col gap-2 p-3">
+      <div className="flex flex-wrap gap-1.5">
         <Tooltip>
           <TooltipTrigger>
-            <Button size="icon" onClick={handleClickAddTag}>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-8"
+              aria-label="添加或移除所选标签"
+              onClick={handleClickAddTag}
+            >
               <Tags />
             </Button>
           </TooltipTrigger>
@@ -79,7 +84,7 @@ export default function TagWindow() {
 
         <Tooltip>
           <TooltipTrigger>
-            <Button size="icon" onClick={refreshTagNameList}>
+            <Button size="icon" variant="ghost" className="size-8" aria-label="刷新标签" onClick={refreshTagNameList}>
               <RefreshCcw />
             </Button>
           </TooltipTrigger>
@@ -91,6 +96,10 @@ export default function TagWindow() {
             <TooltipTrigger>
               <Button
                 size="icon"
+                variant="ghost"
+                className="size-8"
+                aria-label="悬停时跳转"
+                aria-pressed={isMouseEnterMoveCameraAble}
                 onClick={() => {
                   setIsMouseEnterMoveCameraAble(!isMouseEnterMoveCameraAble);
                 }}
@@ -106,6 +115,10 @@ export default function TagWindow() {
             <TooltipTrigger>
               <Button
                 size="icon"
+                variant="ghost"
+                className="size-8"
+                aria-label="透视标签"
+                aria-pressed={isPerspective}
                 onClick={() => {
                   setIsPerspective(!isPerspective);
                 }}
@@ -121,6 +134,9 @@ export default function TagWindow() {
             <TooltipTrigger>
               <Button
                 size="icon"
+                variant="ghost"
+                className="size-8"
+                aria-label="拆分为独立标签按钮"
                 onClick={() => {
                   let y = 0;
                   for (const tag of tagNameList) {
@@ -139,29 +155,24 @@ export default function TagWindow() {
 
       {/* 标签列表 */}
       {tagNameList.length === 0 ? (
-        <div>
-          <h3 className="text-select-text text-lg">当前还没有标签</h3>
-          <p className="text-select-option-hover-text text-sm">
-            给节点添加标签后会显示在左侧面板中，方便知道舞台上都有哪些主要内容，点击内容即可跳转
-          </p>
-        </div>
+        <p className="text-muted-foreground py-8 text-center text-sm">当前还没有标签</p>
       ) : (
-        <div className="mt-2 flex-1 flex-col justify-center overflow-y-auto p-2">
+        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
           {tagNameList.map((tag) => {
             return (
-              <div
+              <button
+                type="button"
                 key={tag.uuid}
                 style={{ color: tag.color[3] === 0 ? "" : `rgba(${tag.color.join(",")})` }}
-                className="text-select-option-text hover:text-select-option-hover-text hover:bg-icon-button-bg group flex cursor-pointer items-center text-left"
+                className="hover:bg-accent focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm focus-visible:ring-2 focus-visible:outline-none"
                 onMouseEnter={handleMouseEnterTag(tag.uuid)}
+                onClick={handleMoveCameraToTag(tag.uuid)}
               >
-                <span
-                  onClick={handleMoveCameraToTag(tag.uuid)}
-                  className="flex-1 cursor-pointer truncate hover:underline"
-                >
+                <Tags className="size-4 shrink-0" />
+                <span className="truncate" title={tag.tagName}>
                   {tag.tagName}
                 </span>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -169,15 +180,6 @@ export default function TagWindow() {
     </div>
   );
 }
-
-TagWindow.open = () => {
-  createSubWindow("TagWindow", {
-    title: "标签管理器",
-    contextTarget: "activeResourceTab",
-    children: <TagWindow />,
-    rect: new Rectangle(new Vector(100, 100), new Vector(300, 600)),
-  });
-};
 
 /**
  * 单个的标签成一个子窗口
@@ -199,6 +201,7 @@ function LittleTagWindow({ uuid, tagName }: { uuid: string; tagName: string }) {
 
 LittleTagWindow.open = (uuid: string, tagName: string, height: number, y: number) => {
   createSubWindow("LittleTagWindow", {
+    reuseKey: `LittleTagWindow:${uuid}`,
     title: "",
     contextTarget: "activeResourceTab",
     children: <LittleTagWindow uuid={uuid} tagName={tagName} />,

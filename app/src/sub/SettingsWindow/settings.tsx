@@ -208,7 +208,7 @@ export default function SettingsTab() {
           </SidebarGroup>
         </SidebarContent>
       </Sidebar>
-      <div className="mx-auto flex min-h-0 w-2/3 min-w-0 flex-col py-2">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2 sm:px-6">
         {currentCategory === "search" ? (
           <>
             <Input

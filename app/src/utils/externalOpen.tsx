@@ -1,6 +1,10 @@
 import { Project } from "@/core/Project";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
+import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
+import { handleDeepLink } from "@/core/service/dataFileService/DeepLinkHandler";
+import { parseLink } from "@/core/service/dataManageService/copyEngine/stringValidTools";
+import i18next from "i18next";
 import { open } from "@tauri-apps/plugin-shell";
 import { toast } from "sonner";
 import { PathString } from "./pathString";
@@ -14,10 +18,37 @@ export async function openBrowserOrFile(project: Project) {
 }
 
 export function openBrowserOrFileByEntity(entity: Entity, project: Project) {
-  if (entity instanceof TextNode) {
+  if (entity instanceof UrlNode) {
+    void openLinkNode(entity, project);
+  } else if (entity instanceof TextNode) {
     openOneTextNode(entity, project);
   } else {
     openOneEntity(entity, project);
+  }
+}
+
+export async function openLinkNode(node: UrlNode, project: Project) {
+  try {
+    const link = parseLink(node.url, !project.isDraft);
+    if (!link) throw new Error(node.url);
+    if (link.kind === "project") {
+      await handleDeepLink([link.target], false);
+    } else if (link.kind === "file") {
+      let path = link.target;
+      if (/^file:\/\//i.test(path)) {
+        const url = new URL(path);
+        path = URI.parse(path).fsPath;
+        if (url.host === "localhost") path = URI.file(decodeURIComponent(url.pathname)).fsPath;
+      } else if (/^\.\.?[\\/]/.test(path)) {
+        path = PathString.relativePathToAbsolutePath(project.uri.fsPath, path);
+      }
+      if (path.toLowerCase().endsWith(".prg")) await onOpenFile(URI.file(path), "UrlNode");
+      else await open(path);
+    } else {
+      await open(link.target);
+    }
+  } catch (error) {
+    toast.error(i18next.t("clipboard:openFailed"), { description: String(error) });
   }
 }
 

@@ -1,35 +1,47 @@
 import MyContextMenuContent from "@/components/context-menu-content";
+import { LinkNodeEditor } from "@/components/link-node-editor";
 import FloatingTabs from "@/components/floating-tabs";
 import PieMenu from "@/components/pie-menu";
+import { ProjectSidebarToggle } from "@/components/project-sidebar";
 import ThemeModeSwitch from "@/components/theme-mode-switch";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Dialog } from "@/components/ui/dialog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Project, ProjectState } from "@/core/Project";
-import { isResourceTab, Tab } from "@/core/Tab";
+import { isResourceTab, isWelcomeTab, Tab } from "@/core/Tab";
 import { TabWorkspace } from "@/core/TabWorkspace";
-import { GlobalMenu, onNewDraft } from "@/core/service/GlobalMenu";
+import { GlobalMenu, onOpenFile } from "@/core/service/GlobalMenu";
 import { flushSettingsLoadErrors, Settings } from "@/core/service/Settings";
 import { Telemetry } from "@/core/service/Telemetry";
 import { Themes } from "@/core/service/Themes";
 import { globalShortcutManager } from "@/core/service/controlService/shortcutKeysEngine/GlobalShortcutManager";
+import { readPasteEvent } from "@/core/service/dataManageService/copyEngine/systemClipboard";
+import { PasteAdjustmentButton } from "@/components/paste-adjustment";
 import {
+  activeDockedTabAtom,
   activeResourceTabAtom,
   activeTabAtom,
+  aiPanelOpenAtom,
   isClassroomModeAtom,
   isClickThroughEnabledAtom,
   isWindowMaxsizedAtom,
+  store,
   tabsAtom,
 } from "@/state";
+import SettingsWindow from "@/sub/SettingsWindow";
 import WelcomeWindow from "@/sub/WelcomeWindow";
 import { getVersion } from "@tauri-apps/api/app";
+import type { Vector } from "@graphif/data-structures";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { arch, platform, version } from "@tauri-apps/plugin-os";
-import { restoreStateCurrent, saveWindowState, StateFlags } from "@tauri-apps/plugin-window-state";
-import { useAtom } from "jotai";
-import { Copy, Minus, Square, X } from "lucide-react";
+import { saveWindowState } from "@tauri-apps/plugin-window-state";
+import { useAtom, useAtomValue } from "jotai";
+import { Copy, FolderOpen, Minus, PanelRight, Settings as SettingsIcon, Square, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { cpuInfo } from "tauri-plugin-system-info-api";
 import CommandPalette from "./CommandPalette";
@@ -40,20 +52,51 @@ import { KeyBindsUI } from "./core/service/controlService/shortcutKeysEngine/Key
 import { checkAndFixShortcutStorage } from "./core/service/controlService/shortcutKeysEngine/ShortcutKeyFixer";
 import { cn } from "./utils/cn";
 import { isLinux, isMac, isWindows } from "./utils/platform";
+import { WINDOW_GEOMETRY_FLAGS } from "./utils/windowGeometry";
+
+const AIWindow = React.lazy(() => import("@/sub/AIWindow"));
 
 export default function App() {
+  const { t } = useTranslation("canvasTabs");
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [_, _setMaximized] = useAtom(isWindowMaxsizedAtom);
 
   const [tabs, setTabs] = useAtom(tabsAtom);
   const [, setActiveTab] = useAtom(activeTabAtom);
   const [activeResourceTab] = useAtom(activeResourceTabAtom);
+  const activeDockedTab = useAtomValue(activeDockedTabAtom);
+  const [aiPanelOpen, setAIPanelOpen] = useAtom(aiPanelOpenAtom);
   // const [isWide, setIsWide] = useState(false);
   const [telemetryEventSent, setTelemetryEventSent] = useState(false);
   const [isClassroomMode, setIsClassroomMode] = useAtom(isClassroomModeAtom);
   const [uiScalePercent, setUiScalePercent] = useState(Settings.uiScalePercent);
 
   const contextMenuTriggerRef = useRef<HTMLDivElement>(null);
+  const [canvasContext, setCanvasContext] = useState<{ project: Project; location: Vector }>();
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const project = store.get(activeTabAtom);
+      if (
+        event.defaultPrevented ||
+        !(project instanceof Project) ||
+        !project.copyEngine.canPaste ||
+        !project.keyboardOnlyEngine.isOpenning() ||
+        !KeyBindsUI.shouldProcessKeyboardEvent() ||
+        (event.target instanceof Element &&
+          event.target.closest("input, textarea, [contenteditable]:not([contenteditable=false])"))
+      )
+        return;
+      event.preventDefault();
+      project.copyEngine.paste(
+        "smart",
+        undefined,
+        event.clipboardData ? readPasteEvent(event.clipboardData) : undefined,
+      );
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, []);
 
   const handleTitleBarMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
     if ((event.target as Element).closest('[role="tablist"]')) return;
@@ -129,11 +172,6 @@ export default function App() {
       setUiScalePercent(value);
     });
 
-    // 恢复窗口位置大小
-    restoreStateCurrent(StateFlags.SIZE | StateFlags.POSITION | StateFlags.MAXIMIZED);
-
-    // setIsWide(window.innerWidth / window.innerHeight > 1.8);
-
     const unlisten1 = getCurrentWindow().onResized(() => {
       if (!isOnResizedDisabled.current) {
         isMaximizedWorkaround();
@@ -207,19 +245,12 @@ export default function App() {
     TabWorkspace.synchronizeGroups();
   }, [tabs]);
 
-  // 关掉最后一个 Project 后：再创建空草稿并弹出欢迎窗（启动时无 Project 由 main 处理，这里只响应 true→false）
-  const previousHadProjectRef = useRef(tabs.some((tab) => tab instanceof Project && !tab.closing));
+  const hasEditorTab = tabs.some((tab) => !tab.closing && (isResourceTab(tab) || isWelcomeTab(tab)));
+  const previouslyHadEditorTab = useRef(hasEditorTab);
   useEffect(() => {
-    const hasOpenProject = tabs.some((tab) => tab instanceof Project && !tab.closing);
-    const previousHadProject = previousHadProjectRef.current;
-    previousHadProjectRef.current = hasOpenProject;
-    if (previousHadProject && !hasOpenProject) {
-      void (async () => {
-        await onNewDraft();
-        WelcomeWindow.open();
-      })();
-    }
-  }, [tabs]);
+    if (previouslyHadEditorTab.current && !hasEditorTab) WelcomeWindow.open();
+    previouslyHadEditorTab.current = hasEditorTab;
+  }, [hasEditorTab]);
 
   useEffect(() => {
     let unlisten1: () => void;
@@ -266,7 +297,7 @@ export default function App() {
         }
         Telemetry.event("关闭应用");
         // 保存窗口位置
-        await saveWindowState(StateFlags.SIZE | StateFlags.POSITION | StateFlags.MAXIMIZED);
+        await saveWindowState(WINDOW_GEOMETRY_FLAGS);
         await getCurrentWindow().destroy();
       })
       .then((it) => {
@@ -278,26 +309,30 @@ export default function App() {
         // 强制重新渲染一次
         setTabs([...tabs]);
       });
-      tab.on("contextmenu", ({ x, y }) => {
-        contextMenuTriggerRef.current?.dispatchEvent(
-          new MouseEvent("contextmenu", {
-            bubbles: true,
-            clientX: x,
-            clientY: y,
-          }),
-        );
-        setTabs([...tabs]);
-      });
     }
 
     return () => {
       unlisten1?.();
       for (const tab of tabs) {
         tab.removeAllListeners("state-change");
-        tab.removeAllListeners("contextmenu");
       }
     };
   }, [tabs.length]);
+
+  useEffect(() => {
+    const cleanups = tabs.flatMap((tab) => {
+      if (!(tab instanceof Project)) return [];
+      const openMenu = ({ x, y }: Vector, location: Vector) => {
+        flushSync(() => setCanvasContext({ project: tab, location }));
+        contextMenuTriggerRef.current?.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, clientX: x, clientY: y }),
+        );
+      };
+      tab.on("contextmenu", openMenu);
+      return [() => tab.off("contextmenu", openMenu)];
+    });
+    return () => cleanups.forEach((cleanup) => cleanup());
+  }, [tabs]);
 
   const closeTab = async (tab: Tab) => {
     if (tab instanceof Project) {
@@ -333,38 +368,20 @@ export default function App() {
   );
 
   const zoomStyle = uiScalePercent !== 100 ? ({ zoom: `${uiScalePercent / 100}` } as React.CSSProperties) : undefined;
+  const sidebarProject = activeDockedTab instanceof Project && !activeDockedTab.closing ? activeDockedTab : undefined;
+  const aiProject = activeResourceTab instanceof Project && !activeResourceTab.closing ? activeResourceTab : undefined;
+  const showAIPanel = Boolean(aiProject && aiPanelOpen && !isClassroomMode);
 
   return (
     <>
       <div
-        className={cn(
-          "has-[[data-pg-settings-view]]:bg-background/[0.9516] relative flex h-full w-full flex-col overflow-clip sm:gap-2",
-          !isMac && "rounded-lg",
-        )}
-        style={{ "--pg-ui-scale": uiScalePercent / 100 } as React.CSSProperties}
-        onMouseDownCapture={(event) => {
-          if (!isMac || event.button !== 0) return;
-          const navigation = event.currentTarget.querySelector("#pg-titlebar-navigation");
-          if (!navigation?.childElementCount) return;
-          const target = event.target as Element;
-          if (
-            target.closest(
-              "canvas, button, a, input, select, textarea, [contenteditable=true], [role=tablist], [role=menu], [role=menubar], [data-pg-docked-tab-id]",
-            )
-          )
-            return;
-          const toolbar = event.currentTarget.querySelector("[data-pg-titlebar]");
-          const tabBar = event.currentTarget.querySelector("[data-pg-tab-bar]");
-          const top = event.currentTarget.getBoundingClientRect().top;
-          const bottom = Math.max(
-            toolbar?.getBoundingClientRect().bottom ?? top,
-            tabBar?.getBoundingClientRect().bottom ?? top,
-          );
-          if (event.clientY < top || event.clientY >= bottom) return;
-          event.preventDefault();
-          event.stopPropagation();
-          handleTitleBarMouseDown(event);
-        }}
+        className={cn("relative flex h-full w-full flex-col overflow-clip sm:gap-2", !isMac && "rounded-lg")}
+        style={
+          {
+            "--pg-ui-scale": uiScalePercent / 100,
+            "--pg-ai-panel-width": "min(45vw, clamp(17rem, 28vw, 28rem))",
+          } as React.CSSProperties
+        }
         onContextMenu={(event) => {
           if ((event.target as Element).closest('[data-slot="context-menu-trigger"]')) return;
           event.preventDefault();
@@ -374,15 +391,34 @@ export default function App() {
         <DockedArea
           onTabClick={handleTabClick}
           onTabClose={handleTabClose}
+          onNewTab={() => {
+            WelcomeWindow.open();
+          }}
           onTitleBarMouseDown={handleTitleBarMouseDown}
           isClassroomMode={isClassroomMode}
+          rightPanel={
+            aiProject &&
+            aiPanelOpen !== null && (
+              <aside
+                id="workspace-ai-panel"
+                data-pg-ai-panel
+                aria-label={t("ai")}
+                hidden={!showAIPanel}
+                className="bg-card border-border relative w-(--pg-ai-panel-width) shrink-0 overflow-hidden border-l pt-[calc(2.5rem*var(--pg-ui-scale,1))] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-[calc(2.5rem*var(--pg-ui-scale,1))] before:border-b"
+              >
+                <React.Suspense>
+                  <AIWindow key={aiProject.id} project={aiProject} visible={showAIPanel} />
+                </React.Suspense>
+              </aside>
+            )
+          }
         />
 
         {isMac && (
           <>
             <div
               aria-hidden="true"
-              className="absolute top-0 right-3 left-[100px] z-20 h-[calc(0.5rem*var(--pg-ui-scale))] cursor-grab active:cursor-grabbing sm:h-[calc(1rem*var(--pg-ui-scale))]"
+              className="absolute top-0 right-3 left-[100px] z-20 h-1 cursor-grab active:cursor-grabbing"
               onMouseDown={handleTitleBarMouseDown}
             />
             <div className="absolute top-[2px] left-[71px] z-20 h-7">
@@ -393,21 +429,13 @@ export default function App() {
 
         {/* Zoomed UI layer - 缩放所有 DOM UI 元素，不缩放 Canvas 画布 */}
         <div style={zoomStyle} className="pointer-events-none relative z-10 flex h-full w-full flex-col">
-          {/* 菜单 | 标签页 | ...移动窗口区域... | 窗口控制按钮 */}
           <div
             data-pg-titlebar
-            className={cn(
-              "z-10 grid h-8 shrink-0 grid-cols-[minmax(0,max-content)_minmax(0,1fr)_max-content] items-center gap-2 px-1 py-1 transition-opacity hover:opacity-100 sm:h-14 sm:gap-4 sm:px-3 sm:py-2",
-              isMac &&
-                "has-[[data-pg-titlebar-menu]:empty]:grid-cols-[minmax(0,1fr)_max-content] has-[[data-pg-titlebar-menu]:empty]:pl-0 sm:pt-6 sm:pb-0",
-              isClassroomMode && "opacity-0",
-            )}
+            inert={isClassroomMode}
+            className={cn("z-10 flex h-10 shrink-0 items-stretch transition-opacity", isClassroomMode && "opacity-0")}
           >
             <div
-              className={cn(
-                "scrollbar-hide pointer-events-auto flex h-full min-w-0 cursor-grab items-center overflow-x-auto rounded-full active:cursor-grabbing",
-                isMac && "has-[[data-pg-titlebar-menu]:empty]:hidden",
-              )}
+              className="scrollbar-hide pointer-events-auto flex h-full min-w-0 cursor-grab items-center overflow-x-auto px-1 active:cursor-grabbing sm:px-3"
               onMouseDown={(event) => {
                 if (event.target === event.currentTarget) handleTitleBarMouseDown(event);
               }}
@@ -415,31 +443,72 @@ export default function App() {
               <div
                 data-pg-titlebar-menu
                 className="pointer-events-none flex h-full w-max shrink-0 items-center gap-1 *:pointer-events-auto"
-                style={isMac ? { paddingLeft: "calc(100px / var(--pg-ui-scale))" } : undefined}
+                style={isMac ? { paddingLeft: "calc(64px / var(--pg-ui-scale))" } : undefined}
               >
+                <ProjectSidebarToggle project={sidebarProject} />
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="text-muted-foreground size-8 shrink-0"
+                      aria-label={t("open")}
+                      onClick={() => {
+                        void onOpenFile(undefined, "titlebar");
+                      }}
+                    >
+                      <FolderOpen />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" sideOffset={6} followCursor={false}>
+                    {t("open")}
+                  </TooltipContent>
+                </Tooltip>
                 <GlobalMenu />
               </div>
             </div>
-            <div className="flex h-full min-w-0 items-center gap-2 sm:gap-4">
-              <div data-pg-titlebar-tab-space className="h-full min-w-0 flex-1" />
-              <div
-                id="pg-titlebar-navigation"
-                className="scrollbar-hide pointer-events-auto flex h-full max-w-[60%] min-w-0 shrink-0 cursor-grab items-center overflow-x-auto rounded-full empty:hidden active:cursor-grabbing"
-                onMouseDown={handleTitleBarMouseDown}
-              />
-            </div>
+            <div data-pg-titlebar-tab-space className="h-full min-w-0 flex-1" />
             <div
-              className="pointer-events-auto flex h-full min-w-0 cursor-grab items-center justify-end active:cursor-grabbing"
+              className={cn(
+                "pointer-events-auto flex h-full min-w-max shrink-0 cursor-grab items-center justify-end gap-0.5 px-1 active:cursor-grabbing sm:px-3",
+                showAIPanel && "w-[calc(var(--pg-ai-panel-width)/var(--pg-ui-scale))]",
+              )}
               onMouseDown={(event) => {
                 if (event.target === event.currentTarget) handleTitleBarMouseDown(event);
               }}
             >
-              <div className="bg-background pointer-events-auto flex h-full shrink-0 items-center gap-2 rounded-full px-2 shadow-xs">
-                <div className="hidden sm:block">
-                  <ThemeModeSwitch />
-                </div>
-                {!isMac && <WindowButtons />}
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="text-muted-foreground size-8 shrink-0"
+                aria-label={t("settings")}
+                title={t("settings")}
+                onClick={() => {
+                  void KeyBindsUI.execute("clickAppMenuSettingsButton", undefined, "menu");
+                }}
+              >
+                <SettingsIcon />
+              </Button>
+              <div className="hidden sm:block">
+                <ThemeModeSwitch />
               </div>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className={cn("size-8 shrink-0", showAIPanel ? "bg-accent text-foreground" : "text-muted-foreground")}
+                disabled={!aiProject}
+                aria-expanded={showAIPanel}
+                aria-controls={aiProject && aiPanelOpen !== null ? "workspace-ai-panel" : undefined}
+                aria-label={t("ai")}
+                title={t("ai")}
+                onClick={() => setAIPanelOpen(!showAIPanel)}
+              >
+                <PanelRight />
+              </Button>
+              {!isMac && <WindowButtons />}
             </div>
           </div>
 
@@ -448,12 +517,18 @@ export default function App() {
             <ContextMenuTrigger>
               <div ref={contextMenuTriggerRef} />
             </ContextMenuTrigger>
-            <MyContextMenuContent />
+            {canvasContext && (
+              <MyContextMenuContent project={canvasContext.project} location={canvasContext.location} />
+            )}
           </ContextMenu>
         </div>
 
         {/* NOT zoomed - 使用固定/全屏定位的组件，缩放会破坏它们的坐标计算 */}
         <FloatingTabs zoomStyle={zoomStyle} onTabClose={closeTab} />
+        {activeResourceTab instanceof Project && (
+          <PasteAdjustmentButton key={activeResourceTab.id} project={activeResourceTab} />
+        )}
+        {sidebarProject && <LinkNodeEditor key={`link-node-${sidebarProject.id}`} project={sidebarProject} />}
         <PieMenu />
 
         {/* 右上角关闭的触发角 */}
@@ -463,9 +538,10 @@ export default function App() {
             onClick={() => getCurrentWindow().close()}
           ></div>
         )}
-        {activeResourceTab instanceof Project ? <DropWindowCover project={activeResourceTab} /> : null}
+        {sidebarProject && <DropWindowCover key={sidebarProject.id} project={sidebarProject} />}
 
         <CommandPalette zoomStyle={zoomStyle} />
+        <SettingsWindow />
         <RenderOverlays />
         {/* macOS uses native decorated-window resize regions; Tauri resize dragging is unsupported there. */}
         {!isMac && <WindowResizeHandles />}

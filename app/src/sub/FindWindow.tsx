@@ -6,13 +6,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Project } from "@/core/Project";
 import { SearchScope } from "@/core/service/dataManageService/contentSearchEngine/contentSearchEngine";
 import { RectangleLittleNoteEffect } from "@/core/service/feedbackService/effectEngine/concrete/RectangleLittleNoteEffect";
-import { createSubWindow } from "@/core/subWindowOpen";
 import { TabWorkspace } from "@/core/TabWorkspace";
-import { activeResourceTabAtom } from "@/state";
+import { activeResourceTabAtom, store } from "@/state";
 import { cn } from "@/utils/cn";
-import { Vector } from "@graphif/data-structures";
-import { Rectangle } from "@graphif/shapes";
-import { useAtom } from "jotai";
 import {
   CaseSensitive,
   MessageCircleQuestionMark,
@@ -29,7 +25,7 @@ import { toast } from "sonner";
 /**
  * 搜索内容的面板
  */
-export default function FindWindow({ tabId }: { tabId: string }) {
+export default function FindWindow({ project }: { project: Project }) {
   const { t } = useTranslation("findWindow");
   const [isCaseSensitive, setIsCaseSensitive] = useState(false);
   const [isRegex, setIsRegex] = useState(false);
@@ -42,12 +38,10 @@ export default function FindWindow({ tabId }: { tabId: string }) {
   const [isMouseEnterCameraMovable, setIsMouseEnterCameraMovable] = useState(false);
   // 搜索范围
   const [searchScope, setSearchScope] = useState<SearchScope>(SearchScope.ALL);
-  const [tab] = useAtom(activeResourceTabAtom);
-  const project = tab instanceof Project ? tab : undefined;
 
   const selectAllResult = () => {
     for (const result of searchResults) {
-      const node = project?.stageManager.get(result.uuid);
+      const node = project.stageManager.get(result.uuid);
       if (node) {
         node.isSelected = true;
       }
@@ -56,7 +50,6 @@ export default function FindWindow({ tabId }: { tabId: string }) {
   };
 
   useEffect(() => {
-    if (!project) return;
     project.contentSearch.isCaseSensitive = isCaseSensitive;
     project.contentSearch.isRegex = isRegex;
     project.contentSearch.searchScope = searchScope;
@@ -77,14 +70,14 @@ export default function FindWindow({ tabId }: { tabId: string }) {
 
   useEffect(() => {
     return () => {
-      project?.contentSearch.startSearch("", false);
+      project.contentSearch.startSearch("", false);
     };
   }, [project]);
 
-  if (!project) return <></>;
   return (
     <div className="flex flex-col gap-2 p-4">
       <Input
+        id={`pg-search-${project.id}`}
         placeholder="请输入要在舞台上搜索的内容"
         autoFocus
         type="search"
@@ -94,9 +87,7 @@ export default function FindWindow({ tabId }: { tabId: string }) {
           setSearchString(e.target.value);
         }}
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            void TabWorkspace.close(tabId);
-          } else if (e.key === "Enter") {
+          if (e.key === "Enter") {
             e.preventDefault();
             if (e.shiftKey) {
               project.contentSearch.previousSearchResult();
@@ -116,7 +107,7 @@ export default function FindWindow({ tabId }: { tabId: string }) {
       )}
       <div className="my-1 flex flex-wrap gap-3">
         <Tooltip>
-          <TooltipTrigger>
+          <TooltipTrigger asChild>
             <Button
               size="icon"
               variant={isCaseSensitive ? "default" : "outline"}
@@ -134,7 +125,7 @@ export default function FindWindow({ tabId }: { tabId: string }) {
         </Tooltip>
 
         <Tooltip>
-          <TooltipTrigger>
+          <TooltipTrigger asChild>
             <Button
               size="icon"
               variant={isRegex ? "default" : "outline"}
@@ -150,7 +141,7 @@ export default function FindWindow({ tabId }: { tabId: string }) {
 
         {/* 搜索范围选择按钮组 */}
         <Tooltip>
-          <TooltipTrigger>
+          <TooltipTrigger asChild>
             <Button
               size="icon"
               variant={searchScope === SearchScope.ALL ? "default" : "outline"}
@@ -165,7 +156,7 @@ export default function FindWindow({ tabId }: { tabId: string }) {
         </Tooltip>
 
         <Tooltip>
-          <TooltipTrigger>
+          <TooltipTrigger asChild>
             <Button
               size="icon"
               variant={searchScope === SearchScope.SELECTED ? "default" : "outline"}
@@ -180,7 +171,7 @@ export default function FindWindow({ tabId }: { tabId: string }) {
         </Tooltip>
 
         <Tooltip>
-          <TooltipTrigger>
+          <TooltipTrigger asChild>
             <Button
               size="icon"
               variant={searchScope === SearchScope.SELECTED_BOUNDS ? "default" : "outline"}
@@ -196,7 +187,7 @@ export default function FindWindow({ tabId }: { tabId: string }) {
 
         {searchResults.length > 0 && (
           <Tooltip>
-            <TooltipTrigger>
+            <TooltipTrigger asChild>
               <Button size="icon" variant="outline" onClick={selectAllResult}>
                 <SquareDashedTopSolid strokeWidth={1.5} />
               </Button>
@@ -207,7 +198,7 @@ export default function FindWindow({ tabId }: { tabId: string }) {
 
         {searchResults.length >= 3 && (
           <Tooltip>
-            <TooltipTrigger>
+            <TooltipTrigger asChild>
               <Button
                 size="icon"
                 variant={isMouseEnterCameraMovable ? "default" : "outline"}
@@ -222,7 +213,7 @@ export default function FindWindow({ tabId }: { tabId: string }) {
           </Tooltip>
         )}
         <Tooltip>
-          <TooltipTrigger>
+          <TooltipTrigger asChild>
             <Button
               size="icon"
               variant="outline"
@@ -281,10 +272,8 @@ export default function FindWindow({ tabId }: { tabId: string }) {
 }
 
 FindWindow.open = () => {
-  createSubWindow("FindWindow", {
-    title: "搜索",
-    contextTarget: "activeResourceTab",
-    children: (tab) => <FindWindow tabId={tab.id} />,
-    rect: new Rectangle(new Vector(100, 100), new Vector(300, 600)),
-  });
+  const project = store.get(activeResourceTabAtom);
+  if (!(project instanceof Project)) return;
+  TabWorkspace.showProjectPanel(project.id, "search");
+  document.getElementById(`pg-search-${project.id}`)?.focus();
 };

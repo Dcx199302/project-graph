@@ -32,6 +32,27 @@ export abstract class Entity extends StageObject {
    */
   abstract moveTo(location: Vector): void;
 
+  /** 按一个档位缩放。尺寸由其他实体推导的对象可以省略该方法。 */
+  resizeByStep?(step: 1 | -1, anchorRate?: Vector): void;
+
+  protected keepResizeAnchor(before: Rectangle, anchorRate: Vector): void {
+    const after = this.collisionBox.getRectangle();
+    const location = this.getResizeLocation(before, after.size, anchorRate);
+    if (!location.equals(after.location)) this.moveTo(location);
+  }
+
+  protected getResizeLocation(before: Rectangle, size: Vector, anchorRate: Vector): Vector {
+    return before.location.add(
+      new Vector((before.width - size.x) * anchorRate.x, (before.height - size.y) * anchorRate.y),
+    );
+  }
+
+  protected resizeUsingHandle(step: 1 | -1, resizeHandle: (delta: Vector) => void, anchorRate?: Vector): void {
+    const before = this.collisionBox.getRectangle();
+    resizeHandle(new Vector(before.width * (Math.SQRT2 ** step - 1), 0));
+    if (anchorRate) this.keepResizeAnchor(before, anchorRate);
+  }
+
   /**
    * [
    *  { type: 'p', children: [{ text: 'Serialize just this paragraph.' }] },

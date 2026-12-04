@@ -155,10 +155,11 @@ export class SvgNode extends ConnectableEntity implements ResizeAble {
     this.scaleUpdate(scaleDiff);
   }
 
-  /**
-   * 获取缩放控制点矩形
-   * 返回右下角的一个小矩形，用于拖拽缩放
-   */
+  public override resizeByStep(step: 1 | -1, anchorRate?: Vector): void {
+    this.resizeUsingHandle(step, (delta) => this.resizeHandle(delta), anchorRate);
+  }
+
+  /** 获取右下角的缩放拖拽区 */
   getResizeHandleRect(): Rectangle {
     // 确保collisionBox和rectangle都已初始化
     const rect = this.collisionBox.getRectangle();

@@ -5,18 +5,12 @@ export type SubWindowOpenMode = (typeof SUB_WINDOW_OPEN_MODES)[number];
 
 export const SUB_WINDOW_IDS = [
   "AIToolsWindow",
-  "AIWindow",
-  "AttachmentsWindow",
   "AutoCompleteWindow",
   "LogicNodePanel",
-  "BackgroundManagerWindow",
   "ColorPaletteWindow",
   "ColorWindow",
-  "ColorManagerPanel",
   "CollaborationWindow",
-  "EditUrlNodeLinkWindow",
   "ExportPngWindow",
-  "FindWindow",
   "FormWindow",
   "GenerateNodeTree",
   "GenerateNodeTreeByMarkdown",
@@ -27,16 +21,11 @@ export const SUB_WINDOW_IDS = [
   "NewExportPngWindow",
   "NodeDetailsWindow",
   "OnboardingWindow",
-  "OutlineWindow",
   "RecentFilesWindow",
-  "ReferencesWindow",
   "SectionReferencePanel",
-  "TagWindow",
   "LittleTagWindow",
   "TestWindow",
   "TextImportWindow",
-  "WelcomeWindow",
-  "SettingsWindow",
 ] as const;
 
 export type SubWindowId = (typeof SUB_WINDOW_IDS)[number];
@@ -48,18 +37,12 @@ export const subWindowOpenModeSchema = z.enum(SUB_WINDOW_OPEN_MODES);
 /** Defaults from product decisions; users can override in customization settings. */
 export const DEFAULT_SUB_WINDOW_OPEN_MODES = {
   AIToolsWindow: "floating",
-  AIWindow: "dockedRight",
-  AttachmentsWindow: "dockedRight",
   AutoCompleteWindow: "floating",
   LogicNodePanel: "floating",
-  BackgroundManagerWindow: "dockedRight",
   ColorPaletteWindow: "dockedRight",
   ColorWindow: "floating",
-  ColorManagerPanel: "dockedRight",
   CollaborationWindow: "dockedRight",
-  EditUrlNodeLinkWindow: "floating",
   ExportPngWindow: "floating",
-  FindWindow: "dockedLeft",
   FormWindow: "floating",
   GenerateNodeTree: "floating",
   GenerateNodeTreeByMarkdown: "floating",
@@ -70,16 +53,11 @@ export const DEFAULT_SUB_WINDOW_OPEN_MODES = {
   NewExportPngWindow: "floating",
   NodeDetailsWindow: "dockedRight",
   OnboardingWindow: "floating",
-  OutlineWindow: "dockedLeft",
   RecentFilesWindow: "docked",
-  ReferencesWindow: "dockedRight",
   SectionReferencePanel: "floating",
-  TagWindow: "dockedLeft",
   LittleTagWindow: "floating",
   TestWindow: "floating",
   TextImportWindow: "floating",
-  WelcomeWindow: "floating",
-  SettingsWindow: "docked",
 } as const satisfies SubWindowOpenModes;
 
 export const subWindowOpenModesSchema = z.preprocess(

@@ -492,7 +492,7 @@ export default function KeyBindsPage() {
           </SidebarGroup>
         </SidebarContent>
       </Sidebar>
-      <div className="mx-auto flex min-h-0 w-2/3 min-w-0 flex-col overflow-auto py-2">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto px-4 py-2 sm:px-6">
         {currentGroup === "search" ? (
           <>
             <Input
@@ -589,8 +589,10 @@ export const shortcutKeysGroups: ShortcutKeysGroup[] = [
       "selectAll",
       "searchText",
       "copy",
+      "cut",
       "paste",
       "pasteWithOriginLocation",
+      "pastePlainText",
       "deleteSelectedStageObjects",
       "openCursorChat",
     ],

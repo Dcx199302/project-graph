@@ -5,7 +5,6 @@ import { getLayoutItem, getLayoutScope } from "@/core/stage/stageManager/basicMe
 import { ConnectableEntity, type DiagramLayout } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
-import { LatexNode } from "@/core/stage/stageObject/entity/LatexNode";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { Settings } from "@/core/service/Settings";
 import { Vector } from "@graphif/data-structures";
@@ -493,49 +492,50 @@ export class LayoutManager {
     this.adjustNodeSpacing(this.getSelectedLayoutNodes(), increase);
   }
 
-  adjustSelectedFontSize(increase: boolean, withSpacing = false) {
-    const selected = this.project.stageManager.getSelectedEntities();
+  private getSelectedResizableNodes() {
+    return this.project.stageManager
+      .getSelectedEntities()
+      .filter(
+        (node): node is Entity & Required<Pick<Entity, "resizeByStep">> =>
+          typeof node.resizeByStep === "function" &&
+          !node.isHiddenBySectionCollapse &&
+          !node.nearestLockedAncestorSection,
+      );
+  }
+
+  hasSelectedResizableNodes(): boolean {
+    return this.getSelectedResizableNodes().length > 0;
+  }
+
+  resizeSelectedNodes(increase: boolean, withSpacing = false) {
+    const nodes = this.getSelectedResizableNodes();
+    if (!nodes.length) return;
     if (withSpacing) {
-      this.scaleSelectedNodes(selected, increase);
+      this.resizeNodesWithSpacing(nodes, increase);
       return;
     }
-    const nodes = selected.filter((node) => node instanceof TextNode || node instanceof LatexNode);
-    if (!nodes.length) return;
 
     for (const node of nodes) {
-      let anchor: Vector | undefined;
+      let anchor = Vector.same(0.5);
       if (node instanceof TextNode) {
         const incoming = this.project.graphMethods.edgeParentArray(node);
-        anchor = incoming.length === 1 ? incoming[0].targetRectangleRate : Vector.same(0.5);
+        if (incoming.length === 1) anchor = incoming[0].targetRectangleRate;
       }
-      if (increase) node.increaseFontSize(anchor);
-      else node.decreaseFontSize(anchor);
+      node.resizeByStep(increase ? 1 : -1, anchor);
     }
     this.project.historyManager.recordStep();
   }
 
-  private scaleSelectedNodes(selected: Entity[], increase: boolean) {
-    const items = selected
-      .filter(
-        (node) =>
-          node instanceof ConnectableEntity &&
-          !(node instanceof Section) &&
-          !node.isHiddenBySectionCollapse &&
-          !node.nearestLockedAncestorSection,
-      )
-      .map((node) => ({ node, before: node.collisionBox.getRectangle() }));
-    if (!items.some(({ node }) => node instanceof TextNode || node instanceof LatexNode)) return;
+  private resizeNodesWithSpacing(nodes: ReturnType<LayoutManager["getSelectedResizableNodes"]>, increase: boolean) {
+    const items = nodes.map((node) => ({ node, before: node.collisionBox.getRectangle() }));
     const center = Rectangle.getBoundingRectangle(items.map(({ before }) => before)).center;
     const sections = new Set<Section>();
-    // 字号和坐标一起更新，避免中间状态的分组框触发碰撞推移。
+    // 尺寸和坐标一起更新，避免中间状态的分组框触发碰撞推移。
     this.project.sectionMoveDepth++;
     try {
       const resized = items.map(({ node, before }) => {
         for (let section = node.parentSection; section; section = section.parentSection) sections.add(section);
-        if (node instanceof TextNode || node instanceof LatexNode) {
-          if (increase) node.increaseFontSize();
-          else node.decreaseFontSize();
-        }
+        node.resizeByStep(increase ? 1 : -1);
         const size = node.collisionBox.getRectangle().size;
         return new Rectangle(before.center.subtract(size.divide(2)), size);
       });

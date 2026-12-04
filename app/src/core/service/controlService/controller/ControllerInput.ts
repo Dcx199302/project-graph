@@ -1,12 +1,14 @@
 import { Vector } from "@graphif/data-structures";
 
+const DRAG_THRESHOLD = 5;
+
 export interface ControllerInputHandlers {
   down(event: PointerEvent): void;
   move(event: PointerEvent): void;
   /** 返回 true 时，这次松开不参与后续的单击和双击判断。 */
   up(event: PointerEvent): boolean | void;
   /** 单击另有用途时，等确认拖动后才派发按下事件。 */
-  getClickAction(event: PointerEvent): (() => void) | undefined;
+  getClickAction(event: PointerEvent): ((release: PointerEvent) => void) | undefined;
   middleClick(event: PointerEvent): boolean;
   doubleClick(event: PointerEvent): void;
   wheel(event: WheelEvent): void;
@@ -25,7 +27,8 @@ export class ControllerInput {
     button: number;
     location: Vector;
     dragged: boolean;
-    deferred?: { event: PointerEvent; click: () => void };
+    otherButtonPressed: boolean;
+    deferred?: { event: PointerEvent; click: (release: PointerEvent) => void };
   } | null = null;
   private lastClick: { button: number; location: Vector; time: number } | null = null;
   private touchMode: "idle" | "single" | "multi" = "idle";
@@ -60,22 +63,34 @@ export class ControllerInput {
     });
   }
 
-  private down(event: PointerEvent) {
+  private gestureLocation(rawEvent: PointerEvent, button: number) {
+    return button === 2 ? new Vector(rawEvent.clientX, rawEvent.clientY) : this.location;
+  }
+
+  private down(rawEvent: PointerEvent) {
+    const event = this.viewEvent(rawEvent);
     this.location = new Vector(event.clientX, event.clientY);
     const click = this.handlers.getClickAction(event);
     this.press = {
       id: event.pointerId,
       button: event.button,
-      location: this.location,
+      location: this.gestureLocation(rawEvent, event.button),
       dragged: false,
+      otherButtonPressed: false,
       deferred: click ? { event, click } : undefined,
     };
     if (!click) this.handlers.down(event);
   }
 
-  private move(event: PointerEvent) {
+  private move(rawEvent: PointerEvent) {
+    const event = this.viewEvent(rawEvent);
     this.location = new Vector(event.clientX, event.clientY);
-    if (this.press && this.press.location.distance(this.location) > 5) this.press.dragged = true;
+    if (
+      this.press &&
+      this.press.location.distance(this.gestureLocation(rawEvent, this.press.button)) > DRAG_THRESHOLD
+    ) {
+      this.press.dragged = true;
+    }
     if (this.press?.deferred) {
       if (!this.press.dragged) return;
       const { event } = this.press.deferred;
@@ -85,20 +100,24 @@ export class ControllerInput {
     this.handlers.move(event);
   }
 
-  private up(event: PointerEvent) {
+  private up(rawEvent: PointerEvent) {
+    const event = this.viewEvent(rawEvent);
     const press = this.press;
     this.press = null;
     this.location = new Vector(event.clientX, event.clientY);
-    const isClick =
+    const dragged =
       press &&
-      press.button === event.button &&
-      event.buttons === 0 &&
-      !press.dragged &&
-      press.location.distance(this.location) <= 5;
+      (press.dragged || press.location.distance(this.gestureLocation(rawEvent, press.button)) > DRAG_THRESHOLD);
+    const isClick =
+      press && press.button === event.button && event.buttons === 0 && !dragged && !press.otherButtonPressed;
     if (press?.deferred) {
       if (isClick) {
         this.lastClick = null;
-        press.deferred.click();
+        press.deferred.click(event);
+        return;
+      }
+      if (press.button === 2 && !dragged) {
+        this.lastClick = null;
         return;
       }
       this.handlers.down(press.deferred.event);
@@ -130,7 +149,7 @@ export class ControllerInput {
   private pointerdown = (event: PointerEvent) => {
     if (event.pointerType === "touch" || this.press) return;
     this.element.setPointerCapture(event.pointerId);
-    this.down(this.viewEvent(event));
+    this.down(event);
   };
 
   private pointermove = (event: PointerEvent) => {
@@ -149,10 +168,13 @@ export class ControllerInput {
           else this.cancel();
           return;
         }
-        if ((event.buttons & (event.buttons - 1)) !== 0) this.press.dragged = true;
+        if ((event.buttons & (event.buttons - 1)) !== 0) {
+          this.press.otherButtonPressed = true;
+          if (this.press.button !== 2) this.press.dragged = true;
+        }
       }
     }
-    this.move(this.viewEvent(event));
+    this.move(event);
   };
 
   private pointerup = (event: PointerEvent) => {
@@ -163,7 +185,7 @@ export class ControllerInput {
       this.cancel();
       return;
     }
-    this.up(this.viewEvent(event));
+    this.up(event);
     if (this.element.hasPointerCapture(event.pointerId)) this.element.releasePointerCapture(event.pointerId);
   };
 
@@ -172,16 +194,14 @@ export class ControllerInput {
   };
 
   private touchPointer(touch: Touch, type: string): PointerEvent {
-    return this.viewEvent(
-      new PointerEvent(type, {
-        pointerType: "touch",
-        pointerId: touch.identifier,
-        button: 0,
-        buttons: type === "pointerup" ? 0 : 1,
-        clientX: touch.clientX,
-        clientY: touch.clientY,
-      }),
-    );
+    return new PointerEvent(type, {
+      pointerType: "touch",
+      pointerId: touch.identifier,
+      button: 0,
+      buttons: type === "pointerup" ? 0 : 1,
+      clientX: touch.clientX,
+      clientY: touch.clientY,
+    });
   }
 
   private touchstart = (event: TouchEvent) => {

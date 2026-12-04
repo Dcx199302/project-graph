@@ -57,11 +57,13 @@ export namespace SvgUtils {
     fontSize: number,
     fillColor: Color,
     strokeColor: Color,
+    centered = false,
   ) {
+    const lines = centered ? text.split("\n") : [];
     return (
       <text
         x={location.x}
-        y={location.y + Renderer.NODE_PADDING}
+        y={centered ? location.y : location.y + Renderer.NODE_PADDING}
         key={v4()}
         fill={fillColor.toString()}
         stroke={strokeColor.toString()}
@@ -70,9 +72,16 @@ export namespace SvgUtils {
         paintOrder="stroke fill"
         fontSize={fontSize}
         textAnchor="middle"
+        dominantBaseline={centered ? "central" : undefined}
         fontFamily={Settings.defaultFontFamily}
       >
-        {text}
+        {centered
+          ? lines.map((line, i) => (
+              <tspan key={i} x={location.x} y={location.y + (i - (lines.length - 1) / 2) * fontSize * 1.2}>
+                {line}
+              </tspan>
+            ))
+          : text}
       </text>
     );
   }

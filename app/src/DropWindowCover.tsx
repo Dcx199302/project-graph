@@ -10,6 +10,7 @@ import { TextNode } from "./core/stage/stageObject/entity/TextNode";
 import { CollisionBox } from "./core/stage/stageObject/collisionBox/collisionBox";
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
+import { activeDockedTabAtom, store } from "./state";
 
 interface PgDragDropPayload {
   kind: "enter" | "over" | "leave" | "drop";
@@ -43,9 +44,11 @@ export const DropWindowCover = ({ project }: { project: Project }) => {
     };
 
     const unlistenPromise = listen<PgDragDropPayload>("pg-drag-drop", async (event) => {
+      if (project.closing || store.get(activeDockedTabAtom) !== project) return;
       const payload = event.payload;
       const size = await getCurrentWindow().outerSize();
       const scaleFactor = await getCurrentWindow().scaleFactor();
+      if (project.closing || store.get(activeDockedTabAtom) !== project) return;
       const logicalHeight = isMac ? size.height / scaleFactor : size.height;
       const getDropLocation = (y: number) =>
         y <= logicalHeight / 3 ? "top" : y <= (logicalHeight / 3) * 2 ? "middle" : "bottom";

@@ -219,6 +219,9 @@ export interface ComponentTabOptions {
   children?: React.ReactNode | ((tab: ComponentTab) => React.ReactNode);
   contextTarget?: "activeResourceTab";
   contextResourceTab?: ResourceTab;
+  reuseKey?: string;
+  refreshOnReuse?: boolean;
+  reuseAcrossProjects?: boolean;
   layout?: Tab["layout"];
   /** When layout is docked, open in a split on this edge. */
   splitEdge?: "left" | "right" | "top" | "bottom";
@@ -232,10 +235,11 @@ export interface ComponentTabOptions {
 }
 
 export class ComponentTab extends Tab {
-  private readonly tabTitle: string;
+  tabTitle: string;
   private readonly tabIcon: React.ComponentType<any> | null;
   readonly contextTarget: ComponentTabOptions["contextTarget"];
   readonly contextResourceTab: ResourceTab | undefined;
+  readonly reuseKey: string | undefined;
   children: ComponentTabOptions["children"];
   private readonly component: React.ComponentType;
 
@@ -245,6 +249,7 @@ export class ComponentTab extends Tab {
     this.tabIcon = options.icon ?? null;
     this.contextTarget = options.contextTarget;
     this.contextResourceTab = options.contextResourceTab;
+    this.reuseKey = options.reuseKey;
     this.children = options.children;
     this.layout = options.layout ?? "floating";
     this.floatingRect = options.rect ?? this.floatingRect;
@@ -278,6 +283,12 @@ export class ComponentTab extends Tab {
 }
 
 export const ComponentTabContext = React.createContext<ComponentTab | undefined>(undefined);
+
+export const WELCOME_TAB_KEY = "WelcomeWindow";
+
+export function isWelcomeTab(tab: Tab): boolean {
+  return tab instanceof ComponentTab && tab.reuseKey === WELCOME_TAB_KEY;
+}
 
 export function useComponentTabResourceTab() {
   return React.useContext(ComponentTabContext)?.contextResourceTab;

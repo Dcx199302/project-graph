@@ -91,6 +91,7 @@ function RecentFilesSection() {
 
 export default function GlobalMenuContent() {
   const [nativeMenuReady, setNativeMenuReady] = useState(false);
+  const [openMenu, setOpenMenu] = useState("");
   const [tab] = useAtom(activeResourceTabAtom);
   const activeProject = tab instanceof Project ? tab : undefined;
   const [config] = Settings.use("globalMenuConfig");
@@ -115,7 +116,7 @@ export default function GlobalMenuContent() {
     if (item.type === "sub") {
       const uiKb = KeyBindsUI.getUIKeyBind(item.id);
       const staticKb = allKeyBinds.find((k) => k.id === item.id);
-      const whenFn = uiKb?.when ?? staticKb?.when;
+      const whenFn = uiKb?.toolbarWhen ?? staticKb?.toolbarWhen ?? uiKb?.when ?? staticKb?.when;
       const whenOk = whenFn ? whenFn(activeProject) : true;
       const enabled = whenOk !== false;
       return (
@@ -134,12 +135,19 @@ export default function GlobalMenuContent() {
       const staticKb = allKeyBinds.find((k) => k.id === item.id);
       const onClick = uiKb?.onPress ?? staticKb?.onPress;
       const shortcut = uiKb?.key ? formatKeyBindSequenceToString(uiKb.key, "+", ",") : undefined;
-      const whenFn = uiKb?.when ?? staticKb?.when;
+      const whenFn = uiKb?.toolbarWhen ?? staticKb?.toolbarWhen ?? uiKb?.when ?? staticKb?.when;
       // when 异步时简单处理：true 为可用，Promise 视为可用
       const whenOk = whenFn ? whenFn(activeProject) : true;
       const enabled = !!onClick && whenOk !== false;
       return (
-        <Item key={item.id} disabled={!enabled} onClick={() => onClick?.(activeProject)}>
+        <Item
+          key={item.id}
+          disabled={!enabled}
+          onSelect={() => {
+            if (uiKb) void KeyBindsUI.execute(item.id, activeProject, "menu");
+            else void onClick?.(activeProject, "toolbar");
+          }}
+        >
           {resolveIcon(item.id, item.icon)}
           {t(`${item.id}.title`, item.label ?? item.id)}
           {shortcut && <MenubarShortcut>{shortcut}</MenubarShortcut>}
@@ -159,11 +167,17 @@ export default function GlobalMenuContent() {
     const whenFn = uiKb?.when ?? staticKb?.when;
     const whenOk = whenFn ? whenFn(activeProject) : true;
     const enabled = whenOk !== false;
+    const label = t(`${top.id}.title`, top.label ?? top.id);
+    const icon = resolveIcon(top.id, top.icon);
     return (
       <Menu key={top.id}>
-        <Trigger disabled={!enabled}>
-          {resolveIcon(top.id, top.icon)}
-          <span className="hidden sm:inline">{t(`${top.id}.title`, top.label ?? top.id)}</span>
+        <Trigger
+          disabled={!enabled}
+          aria-label={label}
+          title={label}
+          className="size-8 justify-center p-0 sm:px-0 sm:[&_svg]:mr-0"
+        >
+          {icon ?? <LucideIcons.Menu />}
         </Trigger>
         <Content>{(top.children || []).map(renderItem)}</Content>
       </Menu>
@@ -175,7 +189,7 @@ export default function GlobalMenuContent() {
     <>
       {isMac && <NativeMacosMenu onReady={setNativeMenuReady} />}
       {topMenus.length > 0 && (
-        <Menubar className="bg-background shrink-0 rounded-full px-2 sm:rounded-full sm:px-2 [&_[data-slot=menubar-trigger]]:rounded-full">
+        <Menubar value={openMenu} onValueChange={setOpenMenu} className="gap-0.5 bg-transparent p-0 shadow-none sm:p-0">
           {topMenus}
         </Menubar>
       )}

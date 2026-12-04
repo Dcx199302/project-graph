@@ -5,8 +5,10 @@ import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
+import { SyncAssociation } from "@/core/stage/stageObject/association/SyncAssociation";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { MediaNode } from "@/core/stage/stageObject/entity/MediaNode";
+import { ReferenceBlockNode } from "@/core/stage/stageObject/entity/ReferenceBlockNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { SvgNode } from "@/core/stage/stageObject/entity/SvgNode";
 
@@ -53,42 +55,36 @@ export namespace CopyEngineUtils {
             result.push(association);
           }
         }
+      } else if (
+        association instanceof SyncAssociation &&
+        association.associationList.length > 1 &&
+        association.associationList.every((entity) => selectedUUIDs.has(entity.uuid))
+      ) {
+        result.push(association);
       }
     }
     return result;
   }
 
-  /**
-   * 收集所有需要复制的附件（ImageNode 和 SvgNode 的附件）
-   * @param project
-   * @param stageObjects
-   * @returns
-   */
-  export async function collectAttachmentFromStageObjects(
-    project: Project,
-    stageObjects: StageObject[],
-  ): Promise<Map<string, { data: ArrayBuffer; type: string }>> {
-    const attachmentMap = new Map<string, { data: ArrayBuffer; type: string }>();
-    const attachmentIds = new Set<string>();
-
-    // 从所有复制的舞台对象中收集 attachmentId
-    for (const stageObject of stageObjects) {
-      if (stageObject instanceof ImageNode || stageObject instanceof SvgNode || stageObject instanceof MediaNode) {
-        const attachmentId = stageObject.attachmentId;
-        if (attachmentId && !attachmentIds.has(attachmentId)) {
-          attachmentIds.add(attachmentId);
-          const blob = project.attachments.get(attachmentId);
-          if (blob) {
-            // 将 Blob 转换为 ArrayBuffer 以便序列化
-            const arrayBuffer = await blob.arrayBuffer();
-            attachmentMap.set(attachmentId, {
-              data: arrayBuffer,
-              type: blob.type,
-            });
-          }
-        }
-      }
+  export function attachmentIdOf(object: StageObject): string | undefined {
+    if (
+      object instanceof ImageNode ||
+      object instanceof SvgNode ||
+      object instanceof MediaNode ||
+      object instanceof ReferenceBlockNode
+    ) {
+      return object.attachmentId;
     }
-    return attachmentMap;
+  }
+
+  export function collectAttachmentFromStageObjects(project: Project, stageObjects: StageObject[]): Map<string, Blob> {
+    const attachments = new Map<string, Blob>();
+    for (const object of stageObjects) {
+      const id = attachmentIdOf(object);
+      if (!id) continue;
+      const blob = project.attachments.get(id);
+      if (blob) attachments.set(id, blob);
+    }
+    return attachments;
   }
 }

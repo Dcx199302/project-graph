@@ -13,6 +13,7 @@ import { EdgeCollisionBoxGetter } from "@/core/stage/stageObject/association/Edg
 import { type AuthUser, currentUserAtom, isAuthLoadingAtom, store, tabsAtom } from "@/state";
 import { exit, writeStderr } from "@/utils/otherApi";
 import { isDesktop, isMobile, isWeb } from "@/utils/platform";
+import { restoreWindowGeometryOnLaunch } from "@/utils/windowGeometry";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -32,7 +33,7 @@ import { URI } from "vscode-uri";
 import App from "./App";
 import { ExtensionManager } from "./core/extension/ExtensionManager";
 import { handleDeepLink, isProjectGraphDeepLink } from "./core/service/dataFileService/DeepLinkHandler";
-import { onNewDraft, onOpenFile } from "./core/service/GlobalMenu";
+import { onOpenFile } from "./core/service/GlobalMenu";
 import WelcomeWindow from "./sub/WelcomeWindow";
 import "./css/index.css";
 import Fallback from "./Fallback";
@@ -80,6 +81,13 @@ let appRendered = false;
     }
     // 这些东西依赖上面的东西，所以单独一个Promise.all
     await Promise.all([loadLanguageFiles(), loadSyncModules(), ...(isCliDesktopAcceptance ? [] : [initAuth()])]);
+    if (!isWeb && isDesktop && !cliMode) {
+      try {
+        await restoreWindowGeometryOnLaunch();
+      } catch (error) {
+        toast.error(`恢复窗口位置和大小失败：${String(error)}`);
+      }
+    }
     await renderApp(isCliMode, isCliDesktopAcceptance);
     appRendered = true;
     if (isCliDesktopAcceptance) {
@@ -92,7 +100,7 @@ let appRendered = false;
     }
     await loadStartFile();
     if (!isCliMode) {
-      await ensureStartupDraftAndWelcome();
+      ensureStartupWelcome();
     }
     if (isCliMode) {
       try {
@@ -268,9 +276,7 @@ async function loadStartFile() {
   });
 }
 
-/** 无外部文件时创建空草稿并弹出欢迎窗（类 Blender splash） */
-async function ensureStartupDraftAndWelcome() {
+function ensureStartupWelcome() {
   if (store.get(tabsAtom).length > 0) return;
-  await onNewDraft();
   WelcomeWindow.open();
 }

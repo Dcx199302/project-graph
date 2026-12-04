@@ -164,7 +164,7 @@ export class MermaidImporter extends BaseImporter {
       }
 
       const lowerLine = line.toLowerCase();
-      if (lowerLine.startsWith("graph ")) {
+      if (lowerLine.startsWith("graph ") || lowerLine.startsWith("flowchart ")) {
         continue;
       }
 
@@ -185,7 +185,7 @@ export class MermaidImporter extends BaseImporter {
       const arrowIndex = line.indexOf("-->");
       if (arrowIndex !== -1) {
         const leftPart = line.slice(0, arrowIndex).trim();
-        const rightPart = line.slice(arrowIndex + 3).trim();
+        let rightPart = line.slice(arrowIndex + 3).trim();
 
         if (!rightPart) {
           continue;
@@ -194,11 +194,16 @@ export class MermaidImporter extends BaseImporter {
         let sourceToken = leftPart;
         let edgeLabel: string | undefined;
 
-        const labelIndex = leftPart.indexOf("--");
+        const pipeLabel = /^\|([^|]+)\|\s*/.exec(rightPart);
+        const labelIndex = pipeLabel ? -1 : leftPart.search(/\s--\s(?=[^\]})]*$)/);
         if (labelIndex !== -1) {
           sourceToken = leftPart.slice(0, labelIndex).trim();
-          const rawLabel = leftPart.slice(labelIndex + 2).trim();
+          const rawLabel = leftPart.slice(labelIndex + 3).trim();
           edgeLabel = this.sanitizeLabel(rawLabel);
+        }
+        if (pipeLabel) {
+          edgeLabel = this.sanitizeLabel(pipeLabel[1]);
+          rightPart = rightPart.slice(pipeLabel[0].length);
         }
 
         const sourceEntity = ensureEntity(sourceToken);

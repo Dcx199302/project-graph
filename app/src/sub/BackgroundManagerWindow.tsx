@@ -1,31 +1,24 @@
 import { Button } from "@/components/ui/button";
 import { Project } from "@/core/Project";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
-import { createSubWindow } from "@/core/subWindowOpen";
-import { activeResourceTabAtom } from "@/state";
-import { Vector } from "@graphif/data-structures";
-import { Rectangle } from "@graphif/shapes";
-import { useAtom } from "jotai";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-export default function BackgroundManagerWindow() {
-  const [tab] = useAtom(activeResourceTabAtom);
-  const project = tab instanceof Project ? tab : undefined;
+export default function BackgroundManagerWindow({ project }: { project: Project }) {
   const [backgroundImages, setBackgroundImages] = useState<ImageNode[]>([]);
   const [urls, setUrls] = useState(new Map<string, string>());
   const [brokenUuids, setBrokenUuids] = useState(new Set<string>());
 
   useEffect(() => {
-    if (project) {
-      // 获取所有背景化的图片
-      const images = project.stageManager.getImageNodes().filter((imageNode) => imageNode.isBackground);
-      setBackgroundImages(images);
-    }
+    const refresh = () => setBackgroundImages(project.stageManager.getImageNodes().filter((node) => node.isBackground));
+    refresh();
+    project.on("stage-commit", refresh).on("stage-restored", refresh);
+    return () => {
+      project.off("stage-commit", refresh).off("stage-restored", refresh);
+    };
   }, [project]);
 
   useEffect(() => {
-    if (!project) return;
     const newUrls = new Map<string, string>();
     for (const imageNode of backgroundImages) {
       const blob = project.attachments.get(imageNode.attachmentId);
@@ -49,28 +42,25 @@ export default function BackgroundManagerWindow() {
   }, [project, backgroundImages]);
 
   const handleRemoveBackground = (imageNode: ImageNode) => {
-    if (project) {
-      imageNode.isBackground = false;
-      project.historyManager.recordStep();
-      toast.success("已取消图片的背景化");
-      // 刷新背景图片列表
-      const images = project.stageManager.getImageNodes().filter((imageNode) => imageNode.isBackground);
-      setBackgroundImages(images);
-    }
+    imageNode.isBackground = false;
+    project.historyManager.recordStep();
+    toast.success("已取消图片的背景化");
   };
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <h1 className="text-xl font-semibold">背景管理器</h1>
+    <div className="flex flex-col p-3">
       <div className="flex-1">
         {backgroundImages.length === 0 ? (
-          <p className="text-muted-foreground text-center">当前舞台上没有背景化的图片</p>
+          <p className="text-muted-foreground py-8 text-center text-sm">当前舞台上没有背景化的图片</p>
         ) : (
-          <div className="space-y-4">
+          <div className="flex flex-col gap-2">
             {backgroundImages.map((imageNode) => (
-              <div key={imageNode.uuid} className="flex items-center justify-between rounded-lg border p-3">
-                <div className="flex items-center space-x-3">
-                  <div className="bg-muted relative flex h-16 w-16 items-center justify-center overflow-hidden rounded">
+              <div
+                key={imageNode.uuid}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="bg-muted relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded">
                     {urls.get(imageNode.uuid) && !brokenUuids.has(imageNode.uuid) ? (
                       <img
                         src={urls.get(imageNode.uuid)}
@@ -92,7 +82,7 @@ export default function BackgroundManagerWindow() {
                     <p className="text-muted-foreground text-xs">{imageNode.attachmentId.substring(0, 8)}...</p>
                   </div>
                 </div>
-                <Button variant="destructive" size="sm" onClick={() => handleRemoveBackground(imageNode)}>
+                <Button variant="ghost" size="sm" onClick={() => handleRemoveBackground(imageNode)}>
                   取消背景化
                 </Button>
               </div>
@@ -103,12 +93,3 @@ export default function BackgroundManagerWindow() {
     </div>
   );
 }
-
-BackgroundManagerWindow.open = () => {
-  createSubWindow("BackgroundManagerWindow", {
-    title: "背景管理器",
-    contextTarget: "activeResourceTab",
-    children: <BackgroundManagerWindow />,
-    rect: new Rectangle(new Vector(100, 100), new Vector(400, 500)),
-  });
-};

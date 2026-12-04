@@ -2,6 +2,29 @@ findWindow:
   useRegex: 使用正規表示式
   invalidRegex: 正規表示式無效
 
+canvasTabs:
+  label: 畫布分頁
+  draft: 臨時草稿
+  welcome: 新分頁
+  tools: 工具面板
+  new: 新增分頁
+  close: 關閉
+  open: 開啟檔案
+  search: 搜尋
+  ai: AI 助手
+  settings: 設定
+projectSidebar:
+  label: 畫布工具面板
+  attachments: 附件
+  tags: 標籤
+  outline: 大綱
+  references: 引用
+  colors: 色彩庫
+  background: 背景
+  collapse: 收起側欄
+  expand: 展開側欄
+  saveForReferences: 儲存專案後即可查看引用。
+  noAttachments: 還沒有附件
 outlinePanel:
   title: 大綱
   refresh: 重新整理大綱
@@ -320,7 +343,64 @@ globalMenu:
     mayHaveBugs: 可能包含 Bug 和未完善的功能
     reportBug: '回報 Bug: 在 Issue #487 中留言'
     test: 測試功能
+clipboard:
+  nodeLinkCopied: 已複製節點連結
+  saveBeforeCopyNodeLink: 請先儲存專案，再複製節點連結
+  nodeLinkType:
+    node: 節點
+    section: 分組
+    text: 文字節點
+    link: 連結節點
+    audio: 音訊節點
+    video: 影片節點
+    reference: 引用區塊
+    point: 質點
+    image: 圖片節點
+    svg: SVG 節點
+    formula: 公式節點
+    stroke: 畫筆筆跡
+  empty: "剪貼簿是空的"
+  noText: "剪貼簿裡沒有能貼上的文字"
+  unsupportedStructure: "剪貼簿裡的文字無法轉換成這種結構"
+  originRequiresGraph: "請先在 Project Graph 裡複製節點"
+  pasteFailed: "無法讀取或貼上剪貼簿內容"
+  copyFailed: "無法複製到剪貼簿"
+  cutFailed: "無法剪下選取內容"
+  cutChanged: "要搬移的內容有變動，已取消剪下。請重新剪下。"
+  cutMissingAttachment: "要搬移的節點缺少附件，已保留在原畫布。"
+  openFailed: "無法開啟連結"
+  saveFailed: "無法儲存圖片"
+  imageFallback: "無法匯入圖片。請先轉成 PNG 或 JPEG"
+  svgFallback: "無法匯入 SVG，已盡可能保留原始碼或檔案路徑"
+  firstFrame: "已保留 GIF 的第一格"
+  unsupportedFile: "這個平台只提供檔名"
+  changePaste: "更改貼上方式"
+  openFavorites: "開啟畫布調色盤"
+  expand: "展開群組"
+  collapse: "收合群組"
+  lock: "鎖定群組"
+  unlock: "解鎖群組"
+  copySvg: "複製 SVG 原始碼"
+  copyImage: "複製圖片"
+  openFile: "開啟檔案"
+  openApp: "開啟應用程式"
+  openLink: "開啟連結"
+  format:
+    text: "純文字"
+    richText: "保留 Markdown 格式"
+    link: "連結節點"
+    svg: "SVG 節點"
+    markdown: "Markdown 標題樹"
+    mermaid: "Mermaid 流程圖"
+    tree: "縮排文字樹"
+    graph: "文字關係圖"
+  graphObjects: "{{count}} 個 Project Graph 物件"
 contextMenu:
+  convertCanvasText: "轉換成…"
+  exportSelectedEntityPrgDeepLink: 複製節點連結
+  linkNodeTitle: 連結標題
+  linkNodeAddress: 連結網址
+  invalidLinkNodeAddress: 請輸入有效的連結網址
   createTextNode: 建立文字節點
   createConnectPoint: 建立質點
   packToSection: 打包為框
@@ -330,13 +410,17 @@ contextMenu:
   toggleSectionCollapse: 切換摺疊狀態
   changeColor: 更改顏色
   resetColor: 重設
+  customColor: 自訂顏色…
+  forceTransparentColor: 設為完全透明
+  pen-stroke-color: 更改畫筆顏色
+  ungroupSection: 取消分組
   switchMTUEdgeArrow: 切換箭頭形態
   mtuEdgeArrowOuter: 箭頭外向
   mtuEdgeArrowInner: 箭頭內向
   mtuEdgeArrowNone: 關閉箭頭顯示
   switchMTUEdgeRenderType: 切換渲染形態
   convertToDirectedEdge: 轉換為有向邊
-  editUrlNodeLink: 編輯URL節點的連結
+  editUrlNodeLink: 編輯連結
   confirm: 確定
   cancel: 取消
 settings:
@@ -452,13 +536,11 @@ settings:
 
       關閉後，呢類連線兩端嘅端點都會放喺實體正中間。'
   enableRightClickConnect:
-    title: 啟用右鍵點擊式連線功能
-    description: '開啟後，選取實體並右鍵點擊其他實體時會自動建立連線，且右鍵選單僅在空白處顯示
-
-      關閉後，可以在實體上右鍵直接開啟選單，不會自動建立連線'
+    title: 左鍵連線模式下啟用單擊連線
+    description: 喺左鍵「連線與切割」模式下，先選取節點，再單擊目標節點就可以連線。
   rightClickConnectEdgeType:
-    title: 右鍵連線預設類型
-    description: 右鍵點擊式連線時預設建立的連線類型
+    title: 左鍵單擊連線嘅類型
+    description: 喺左鍵「連線與切割」模式下，單擊建立嘅連線類型。
     options:
       normal: 普通連線
       arc: 圓弧線
@@ -701,8 +783,8 @@ settings:
     title: 系統剪貼板粘貼模式
     description: |
       選擇從系統剪貼板粘貼內容時使用的技術方案。
-      「自動」模式會根據操作系統自動選擇最佳方式（macOS 使用 Web Clipboard API，其他系統使用 Tauri 原生 API）。
-      「WebView」模式始終使用 Web Clipboard API。
+      「自動」模式在桌面版使用系統剪貼簿，可讀取複製的檔案與圖片。
+      「WebView」模式會優先使用 Web Clipboard API，有問題時再使用系統剪貼簿。
       「Tauri」模式始終使用 Tauri 原生 API。
     options:
       auto: 自動
@@ -1638,8 +1720,8 @@ controlSettingsGroup:
     title: 導出目前視野位置的 prg 協議連結（有bug）
     description: 導出帶有目前視野位置與縮放的 prg 協議連結，目前有已知問題
   exportSelectedEntityPrgDeepLink:
-    title: 導出目前選中物體的 prg 協議連結（有bug）
-    description: 導出帶有目前選中物體定位資訊的 prg 協議連結，目前有已知問題
+    title: 複製節點連結
+    description: 複製可以跳到所選節點的連結
   exportCurrentFilePrgDeepLink:
     title: 導出目前檔案的 prg 協議連結
     description: 導出目前檔案的 prg 協議連結
@@ -1662,11 +1744,11 @@ controlSettingsGroup:
     title: 生成鍵盤佈局圖
     description: 根據當前快捷鍵配置生成鍵盤佈局圖片
   generateNodeTreeByText:
-    title: 根據文本生成樹狀結構
-    description: 根據縮進格式的純文本自動生成樹狀節點結構
+    title: 貼上為縮排文字樹
+    description: 依照剪貼簿文字的縮排建立節點樹
   generateSub:
-    title: 生成
-    description: 根據文本內容自動生成各種節點結構
+    title: 貼上為結構
+    description: 依照所選格式將剪貼簿文字轉成圖
   importFromFolder:
     title: 從文件夾導入
     description: 根據文件夾結構生成框框嵌套圖
@@ -1838,17 +1920,38 @@ visualSettingsGroup:
   background:
     title: 背景設定
 keyBinds:
+  pastePlainText:
+    title: "貼上純文字"
+  cut:
+    title: 剪下
+    description: 將選取的節點、群組與內部連線移到剪貼簿
+  editCanvasText:
+    title: "編輯文字"
+  openCanvasLink:
+    title: "開啟連結"
+  copyCanvasLink:
+    title: "複製網址"
+  copyCanvasAsset:
+    title: "複製圖片或 SVG"
+  saveCanvasAsset:
+    title: "另存圖片或 SVG"
+  canvasLayoutTools:
+    title: "對齊與排列"
+  canvasTextTools:
+    title: "文字工具"
+  canvasObjectTools:
+    title: "節點與連線工具"
   title: 快速鍵綁定
   none: 未綁定快捷鍵
   generateNodeGraphByText:
-    title: 根據文本生成網狀結構
-    description: 根據純文本格式的關係描述自動生成網狀節點結構
+    title: 貼上為文字關係圖
+    description: 從剪貼簿的關係描述建立節點與連線
   generateNodeMermaidByText:
-    title: 根據Mermaid生成嵌套結構
-    description: 根據Mermaid格式文本自動生成嵌套框結構
+    title: 貼上為 Mermaid 流程圖
+    description: 從剪貼簿的 Mermaid 原始碼建立可編輯的節點與連線
   generateNodeTreeByMarkdown:
-    title: 根據Markdown生成樹狀結構
-    description: 根據Markdown標題層級自動生成樹狀節點結構
+    title: 貼上為 Markdown 標題樹
+    description: 依照剪貼簿的 Markdown 標題階層建立節點樹
   openAttachmentsWindow:
     title: 打開附件管理器
     description: 打開附件管理器窗口
@@ -2537,17 +2640,17 @@ keyBinds:
       僅對文字節點生效，auto模式：輸入文字不能自動換行，manual模式：寬度為框的寬度，寬度超出自動換行
       預設快捷鍵說明：t代表transform（變換/調整）
   decreaseFontSize:
-    title: 縮小字級
-    description: 縮小選取的文字與 LaTeX 節點的字級
+    title: 縮小節點
+    description: 縮小選取的節點。文字與公式會跟著調整字級。
   increaseFontSize:
-    title: 放大字級
-    description: 放大選取的文字與 LaTeX 節點的字級
+    title: 放大節點
+    description: 放大選取的節點。文字與公式會跟著調整字級。
   decreaseFontSizeAndSpacing:
-    title: 縮小字級與節點間距
-    description: 同時縮小選取節點的字級與間距
+    title: 縮小節點與間距
+    description: 同時縮小選取節點的尺寸與間距
   increaseFontSizeAndSpacing:
-    title: 放大字級與節點間距
-    description: 同時放大選取節點的字級與間距
+    title: 放大節點與間距
+    description: 同時放大選取節點的尺寸與間距
   setFontFamily:
     title: 設定字型
     description: 為選取的文字節點設定自訂 CSS font-family 字型，留空恢復預設字型

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { Project } from "@/core/Project";
-import { Redo } from "lucide-react";
+import { Clipboard, Redo } from "lucide-react";
 import { afterEach, expect, it, vi } from "vitest";
 import { KeyBindsUI } from "./KeyBindsUI";
 import { allKeyBinds } from "./shortcutKeysRegister";
@@ -29,6 +29,93 @@ afterEach(() => {
   config.project = undefined;
   document.body.replaceChildren();
   vi.resetAllMocks();
+});
+
+it("dispatches cut and paste on the canvas and keeps the input's native shortcuts", async () => {
+  const cut = vi.fn();
+  const paste = vi.fn();
+  const plain = vi.fn();
+  const project = Object.assign(Object.create(Project.prototype), { keyboardOnlyEngine: { isOpenning: () => true } });
+  config.project = project;
+  allKeyBinds.push(
+    { id: "cut", defaultKey: "C-x", onPress: cut, when: () => true, icon: Clipboard },
+    { id: "paste", defaultKey: "C-v", onPress: paste, when: () => true, icon: Clipboard },
+    { id: "pastePlainText", defaultKey: "C-S-v", onPress: plain, when: () => true, icon: Clipboard },
+    { id: "pasteWithOriginLocation", defaultKey: "", onPress: vi.fn(), when: () => true, icon: Clipboard },
+  );
+  config.isMac = true;
+  config.store.get.mockImplementation(async (key) =>
+    key === "pasteWithOriginLocation" ? { key: "S-M-v" } : undefined,
+  );
+  await KeyBindsUI.registerAllUIKeyBinds();
+  expect(KeyBindsUI.getUIKeyBind("pasteWithOriginLocation")?.key).toBe("");
+  KeyBindsUI.uiStartListen();
+  const send = (key = "v", shiftKey = false) => {
+    const event = new KeyboardEvent("keydown", { key, metaKey: true, shiftKey, cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(send()).toBe(true);
+  expect(send("v", true)).toBe(true);
+  expect(send("x")).toBe(true);
+  expect(cut).toHaveBeenCalledOnce();
+  expect(paste).toHaveBeenCalledOnce();
+  expect(plain).toHaveBeenCalledOnce();
+  const input = document.createElement("textarea");
+  document.body.appendChild(input);
+  input.focus();
+  expect(send()).toBe(false);
+  expect(send("x")).toBe(false);
+  expect(cut).toHaveBeenCalledOnce();
+  expect(paste).toHaveBeenCalledOnce();
+
+  const settings = document.createElement("div");
+  settings.setAttribute("data-pg-settings-dialog", "");
+  settings.setAttribute("data-state", "open");
+  document.body.replaceChildren(settings);
+  expect(send()).toBe(false);
+  expect(paste).toHaveBeenCalledOnce();
+  settings.setAttribute("data-state", "closed");
+  expect(send()).toBe(true);
+  expect(paste).toHaveBeenCalledTimes(2);
+
+  const aiPanel = document.createElement("aside");
+  aiPanel.setAttribute("data-pg-ai-panel", "");
+  const historyButton = document.createElement("button");
+  aiPanel.appendChild(historyButton);
+  document.body.appendChild(aiPanel);
+  historyButton.focus();
+  expect(send()).toBe(false);
+  expect(paste).toHaveBeenCalledTimes(2);
+
+  const aiDialog = document.createElement("div");
+  aiDialog.setAttribute("data-pg-ai-dialog", "");
+  aiDialog.setAttribute("data-state", "open");
+  const cancelButton = document.createElement("button");
+  aiDialog.appendChild(cancelButton);
+  document.body.appendChild(aiDialog);
+  cancelButton.focus();
+  expect(send()).toBe(false);
+  expect(paste).toHaveBeenCalledTimes(2);
+  aiDialog.setAttribute("data-state", "closed");
+  expect(send()).toBe(true);
+  expect(paste).toHaveBeenCalledTimes(3);
+});
+
+it("keeps a menu command usable when its keyboard shortcut is disabled", async () => {
+  const run = vi.fn();
+  allKeyBinds.push({
+    id: "testMenuCommand",
+    defaultKey: "g",
+    defaultEnabled: false,
+    onPress: run,
+    when: () => true,
+    icon: Clipboard,
+  });
+  await KeyBindsUI.registerAllUIKeyBinds();
+  expect(await KeyBindsUI.execute("testMenuCommand")).toBe(false);
+  expect(await KeyBindsUI.execute("testMenuCommand", undefined, "menu")).toBe(true);
+  expect(run).toHaveBeenCalledOnce();
 });
 
 it.each([

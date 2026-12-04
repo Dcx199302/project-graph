@@ -49,7 +49,10 @@ export default function NativeMacosMenu({ onReady }: { onReady: (ready: boolean)
       resources.push(resource);
       return resource;
     };
-    const buildItem = async (item: ConfigItem): Promise<MenuItem | Submenu | PredefinedMenuItem | null> => {
+    const buildItem = async (
+      item: ConfigItem,
+      selectionTools = false,
+    ): Promise<MenuItem | Submenu | PredefinedMenuItem | null> => {
       if (item.visible === false) return null;
       if (item.type === "separator") return own(await PredefinedMenuItem.new({ item: "Separator" }));
       const text = t(`${item.id}.title`, item.label ?? item.id);
@@ -72,7 +75,10 @@ export default function NativeMacosMenu({ onReady }: { onReady: (ready: boolean)
             }
             continue;
           }
-          const built = await buildItem(child);
+          const built = await buildItem(
+            child,
+            selectionTools || ["canvasLayoutTools", "canvasTextTools", "canvasObjectTools"].includes(item.id),
+          );
           if (built) items.push(built);
         }
         // macOS hides the title when an image is present, so include the label in the image.
@@ -86,12 +92,18 @@ export default function NativeMacosMenu({ onReady }: { onReady: (ready: boolean)
       return own(
         await MenuItem.new({
           text,
-          enabled: !!binding?.onPress && (await binding.when?.(currentProject())) !== false,
+          enabled:
+            !!binding?.onPress &&
+            (selectionTools || item.id === "copy" || item.id === "cut"
+              ? !!currentProject()
+              : (await (binding.toolbarWhen ?? binding.when)?.(currentProject())) !== false),
           action: () => {
             void (async () => {
               const latest = command(item.id);
               const active = currentProject();
-              if ((await latest?.when?.(active)) !== false) await latest?.onPress?.(active);
+              if (!latest || (await (latest.toolbarWhen ?? latest.when)?.(active)) === false) return;
+              if (latest.toolbarWhen) await latest.onPress(active, "toolbar");
+              else await latest.onPress(active);
             })();
           },
         }),

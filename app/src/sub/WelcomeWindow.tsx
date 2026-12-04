@@ -2,25 +2,24 @@ import Markdown from "@/components/ui/markdown";
 import { Project } from "@/core/Project";
 import { AssetsRepository } from "@/core/service/AssetsRepository";
 import { RecentFileManager } from "@/core/service/dataFileService/RecentFileManager";
-import { closeEmptyDrafts, onNewDraft, onOpenFile } from "@/core/service/GlobalMenu";
+import { onNewDraft, onOpenFile } from "@/core/service/GlobalMenu";
 import { Telemetry } from "@/core/service/Telemetry";
 import { Tutorials } from "@/core/service/Tutorials";
-import { Settings } from "@/core/service/Settings";
-import { createSubWindow } from "@/core/subWindowOpen";
+import { WELCOME_TAB_KEY } from "@/core/Tab";
 import { TabWorkspace } from "@/core/TabWorkspace";
-import { store, tabsAtom } from "@/state";
+import { activeDockedTabAtom, store, tabsAtom } from "@/state";
 import RecentFilesWindow from "@/sub/RecentFilesWindow";
 import SettingsWindow from "@/sub/SettingsWindow";
 import { cn } from "@/utils/cn";
 import { Path } from "@/utils/path";
 import { isMac } from "@/utils/platform";
-import { Vector } from "@graphif/data-structures";
-import { Rectangle } from "@graphif/shapes";
 import { getVersion } from "@tauri-apps/api/app";
+import { listen } from "@tauri-apps/api/event";
 import { join, tempDir } from "@tauri-apps/api/path";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { fetch } from "@tauri-apps/plugin-http";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
+import i18next from "i18next";
 import {
   AlertTriangle,
   Bell,
@@ -36,7 +35,7 @@ import {
   TableProperties,
   X,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { cpuInfo } from "tauri-plugin-system-info-api";
@@ -49,8 +48,6 @@ interface Announcement {
   author: string;
   content: string;
 }
-
-const welcomeTabIds = new Set<string>();
 
 const slogans = [
   "思维框架图和思维导图的区别在于，思维框架图不局限于树形结构，可以自由连接节点，形成用于分析项目结构的网络结构",
@@ -84,34 +81,7 @@ const slogans = [
   "推荐使用新版的导出PNG图片功能而非旧版的拼接图片导出功能",
 ];
 
-function isWelcomeTab(tab: { id: string }): boolean {
-  return welcomeTabIds.has(tab.id);
-}
-
-function getWelcomeRect() {
-  const scale = Settings.uiScalePercent / 100;
-  const viewport = new Vector(innerWidth / scale, innerHeight / scale);
-  const size = new Vector(Math.min(960, viewport.x * 0.85), Math.min(640, viewport.y * 0.8));
-  return new Rectangle(viewport.subtract(size).divide(2), size);
-}
-
 export default function WelcomeWindow({ tabId }: { tabId: string }) {
-  useLayoutEffect(() => {
-    const recenter = () => {
-      const tab = TabWorkspace.get(tabId);
-      if (!tab || tab.layout !== "floating" || tab.closing) return;
-      // floatingRect 使用缩放后的 UI 坐标，不能再按未缩放的视口裁剪。
-      tab.floatingRect = getWelcomeRect();
-      store.set(tabsAtom, [...store.get(tabsAtom)]);
-    };
-    recenter();
-    window.addEventListener("resize", recenter);
-    const unwatch = Settings.watch("uiScalePercent", recenter);
-    return () => {
-      window.removeEventListener("resize", recenter);
-      unwatch();
-    };
-  }, [tabId]);
   const [recentFiles, setRecentFiles] = useState<RecentFileManager.RecentFile[]>([]);
   const { t } = useTranslation("welcome");
   const [appVersion, setAppVersion] = useState("unknown");
@@ -124,6 +94,7 @@ export default function WelcomeWindow({ tabId }: { tabId: string }) {
   const [isHoveringSlogan, setIsHoveringSlogan] = useState(false);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [announcementLoadError, setAnnouncementLoadError] = useState(false);
+  const openingDraft = useRef(false);
 
   useEffect(() => {
     refresh();
@@ -168,8 +139,21 @@ export default function WelcomeWindow({ tabId }: { tabId: string }) {
 
     return () => {
       abortController?.abort();
-      // 点击外部 / Escape 等路径关闭时也要清掉标记，避免下次 open 误判
-      welcomeTabIds.delete(tabId);
+    };
+  }, []);
+
+  useEffect(() => {
+    const unlisten = listen<{ kind: string; paths: string[] }>("pg-drag-drop", async ({ payload }) => {
+      if (payload.kind !== "drop" || store.get(activeDockedTabAtom)?.id !== tabId) return;
+      let opened = false;
+      for (const path of payload.paths) {
+        if (!path.toLowerCase().endsWith(".prg")) continue;
+        if (await onOpenFile(URI.file(path), "拖拽prg文件到欢迎页")) opened = true;
+      }
+      if (opened) await TabWorkspace.close(tabId);
+    });
+    return () => {
+      void unlisten.then((stop) => stop());
     };
   }, [tabId]);
 
@@ -191,34 +175,27 @@ export default function WelcomeWindow({ tabId }: { tabId: string }) {
     setIsLoading(false);
   }
 
-  async function closeSelf() {
-    await TabWorkspace.close(tabId);
-    welcomeTabIds.delete(tabId);
-  }
-
   async function openProject(uri: URI | undefined, source: string) {
-    // 先关欢迎窗，避免系统文件对话框触发 closeWhenClickOutside 的竞态
-    await closeSelf();
-    const opened = await onOpenFile(uri, source);
-    if (opened instanceof Project) {
-      await closeEmptyDrafts(opened);
-    } else if (opened) {
-      await closeEmptyDrafts();
-    }
+    if (await onOpenFile(uri, source)) await TabWorkspace.close(tabId);
   }
 
   async function handleNewDraft() {
-    await closeSelf();
-    const hasEmptyDraft = store
-      .get(tabsAtom)
-      .some((tab) => tab instanceof Project && tab.isDraft && tab.stage.length === 0 && !tab.closing);
-    if (!hasEmptyDraft) {
-      await onNewDraft();
+    if (openingDraft.current) return;
+    openingDraft.current = true;
+    try {
+      const emptyDraft = store
+        .get(tabsAtom)
+        .find((tab) => tab instanceof Project && tab.isDraft && tab.stage.length === 0 && !tab.closing);
+      if (emptyDraft) TabWorkspace.focus(emptyDraft.id);
+      else await onNewDraft();
+      await TabWorkspace.close(tabId);
+    } finally {
+      openingDraft.current = false;
     }
   }
 
   return (
-    <div className="flex h-full w-full overflow-auto p-4">
+    <div className="flex h-full w-full overflow-auto p-4" style={{ zoom: "var(--pg-ui-scale, 1)" }}>
       <div className="m-auto flex w-full max-w-3xl flex-col gap-6 sm:gap-8">
         <div className="flex flex-col sm:gap-2">
           <div className="flex items-center gap-2">
@@ -306,9 +283,11 @@ export default function WelcomeWindow({ tabId }: { tabId: string }) {
         <div className="flex flex-col gap-8 sm:flex-row sm:gap-12">
           <div className="flex min-w-0 flex-1 flex-col gap-6 sm:gap-8">
             <div className="grid grid-cols-2 grid-rows-2 gap-2 *:flex *:w-max *:cursor-pointer *:items-center *:gap-2 *:hover:opacity-75 *:active:scale-90 sm:gap-x-4">
-              <div
+              <button
+                type="button"
+                aria-label={t("newUserGuide")}
+                disabled={isDownloadingGuideFile}
                 onClick={() => {
-                  if (isDownloadingGuideFile) return;
                   setIsDownloadingGuideFile(true);
                   toast.promise(
                     async () => {
@@ -336,27 +315,22 @@ export default function WelcomeWindow({ tabId }: { tabId: string }) {
               >
                 <MapIcon className={cn(isDownloadingGuideFile && "animate-spin")} />
                 <span className="hidden sm:inline">{t("newUserGuide")}</span>
-              </div>
-              <div onClick={() => void handleNewDraft()}>
+              </button>
+              <button type="button" aria-label={t("newDraft")} onClick={() => void handleNewDraft()}>
                 <FilePlus />
                 <span className="hidden sm:inline">{t("newDraft")}</span>
                 <span className="hidden text-xs opacity-50 sm:inline">{isMac ? "⌘ + N" : "Ctrl + N"}</span>
-              </div>
-              <div
-                onClick={() => {
-                  void closeSelf();
-                  RecentFilesWindow.open();
-                }}
-              >
+              </button>
+              <button type="button" aria-label={t("openRecentFiles")} onClick={() => RecentFilesWindow.open()}>
                 <TableProperties />
                 <span className="hidden sm:inline">{t("openRecentFiles")}</span>
                 <span className="hidden text-xs opacity-50 sm:inline">Shift + #</span>
-              </div>
-              <div onClick={() => void openProject(undefined, "欢迎页面")}>
+              </button>
+              <button type="button" aria-label={t("openFile")} onClick={() => void openProject(undefined, "欢迎页面")}>
                 <FolderOpen />
                 <span className="hidden sm:inline">{t("openFile")}</span>
                 <span className="hidden text-xs opacity-50 sm:inline">{isMac ? "⌘ + O" : "Ctrl + O"}</span>
-              </div>
+              </button>
             </div>
             <div
               className={cn("hidden flex-col gap-2 *:cursor-pointer *:transition-opacity *:hover:opacity-75 sm:flex")}
@@ -394,28 +368,18 @@ export default function WelcomeWindow({ tabId }: { tabId: string }) {
           </div>
 
           <div className="flex flex-col gap-2 *:flex *:w-max *:cursor-pointer *:gap-2 *:hover:opacity-75 *:active:scale-90">
-            <div
-              onClick={() => {
-                void closeSelf();
-                SettingsWindow.open("settings");
-              }}
-            >
+            <button type="button" onClick={() => SettingsWindow.open("settings")}>
               <SettingsIcon />
               <span className="hidden sm:inline">{t("settings")}</span>
-            </div>
-            <div
-              onClick={() => {
-                void closeSelf();
-                SettingsWindow.open("about");
-              }}
-            >
+            </button>
+            <button type="button" onClick={() => SettingsWindow.open("about")}>
               <Info />
               <span className="hidden sm:inline">{t("about")}</span>
-            </div>
-            <div onClick={() => shellOpen("https://project-graph.top")}>
+            </button>
+            <button type="button" onClick={() => shellOpen("https://project-graph.top")}>
               <Earth />
               <span className="hidden sm:inline">{t("website")}</span>
-            </div>
+            </button>
           </div>
         </div>
       </div>
@@ -423,31 +387,12 @@ export default function WelcomeWindow({ tabId }: { tabId: string }) {
   );
 }
 
-WelcomeWindow.open = () => {
-  const existing = store.get(tabsAtom).find((tab) => !tab.closing && isWelcomeTab(tab));
-  if (existing) {
-    TabWorkspace.focus(existing.id);
-    return existing;
-  }
-
-  const tab = createSubWindow("WelcomeWindow", {
-    children: (componentTab) => <WelcomeWindow tabId={componentTab.id} />,
-    rect: getWelcomeRect(),
-    canDock: false,
-    closable: false,
-    titleBarOverlay: true,
-    closeWhenClickOutside: true,
+WelcomeWindow.open = () =>
+  TabWorkspace.create({
+    title: i18next.t("canvasTabs:welcome"),
+    layout: "docked",
+    reuseKey: WELCOME_TAB_KEY,
+    icon: FilePlus,
+    closeOnEscape: false,
+    children: (tab) => <WelcomeWindow tabId={tab.id} />,
   });
-  welcomeTabIds.add(tab.id);
-  return tab;
-};
-
-WelcomeWindow.closeAll = async () => {
-  const welcomeTabs = store.get(tabsAtom).filter((tab) => !tab.closing && isWelcomeTab(tab));
-  await Promise.all(
-    welcomeTabs.map(async (tab) => {
-      await TabWorkspace.close(tab.id);
-      welcomeTabIds.delete(tab.id);
-    }),
-  );
-};

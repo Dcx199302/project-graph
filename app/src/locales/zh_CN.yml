@@ -8,6 +8,29 @@ findWindow:
   useRegex: 使用正则表达式
   invalidRegex: 正则表达式无效
 
+canvasTabs:
+  label: 画布标签
+  draft: 临时草稿
+  welcome: 新标签页
+  tools: 工具面板
+  new: 新建标签页
+  close: 关闭
+  open: 打开文件
+  search: 搜索
+  ai: AI 助手
+  settings: 设置
+projectSidebar:
+  label: 画布工具面板
+  attachments: 附件
+  tags: 标签
+  outline: 大纲
+  references: 引用
+  colors: 颜色库
+  background: 背景
+  collapse: 收起侧栏
+  expand: 展开侧栏
+  saveForReferences: 保存工程后即可查看引用。
+  noAttachments: 暂无附件
 outlinePanel:
   title: 大纲
   refresh: 刷新大纲
@@ -282,7 +305,64 @@ globalMenu:
     reportBug: "报告 Bug: 在 Issue #487 中评论"
     test: 测试功能
 
+clipboard:
+  nodeLinkCopied: 节点链接已复制
+  saveBeforeCopyNodeLink: 请先保存工程，再复制节点链接
+  nodeLinkType:
+    node: 节点
+    section: 分组
+    text: 文本节点
+    link: 链接节点
+    audio: 音频节点
+    video: 视频节点
+    reference: 引用块
+    point: 质点
+    image: 图片节点
+    svg: SVG 节点
+    formula: 公式节点
+    stroke: 画笔笔迹
+  empty: "空白剪贴板"
+  noText: "剪贴板里没有可粘贴的文字"
+  unsupportedStructure: "剪贴板内的文字无法转换为所选结构"
+  originRequiresGraph: "请先在 Project Graph 中复制节点"
+  pasteFailed: "无法读取或粘贴剪贴板内容"
+  copyFailed: "无法复制到剪贴板"
+  cutFailed: "剪切失败"
+  cutChanged: "待移动的内容已变化，剪切已取消。请重新剪切。"
+  cutMissingAttachment: "待移动的节点缺少附件，已保留在原画布。"
+  openFailed: "无法打开链接"
+  saveFailed: "无法保存图片"
+  imageFallback: "无法导入图片。可以尝试转换为 PNG 或 JPEG"
+  svgFallback: "无法导入 SVG，已尝试保留源码或文件地址"
+  firstFrame: "已保留 GIF 的首帧"
+  unsupportedFile: "当前平台只提供文件名"
+  changePaste: "更改粘贴方式"
+  openFavorites: "打开舞台颜色分布表"
+  expand: "展开分组"
+  collapse: "折叠分组"
+  lock: "锁定分组"
+  unlock: "解锁分组"
+  copySvg: "复制 SVG 源码"
+  copyImage: "复制图片"
+  openFile: "打开文件"
+  openApp: "打开应用"
+  openLink: "打开链接"
+  format:
+    text: "纯文本"
+    richText: "保留 Markdown 格式"
+    link: "链接节点"
+    svg: "SVG 节点"
+    markdown: "Markdown 标题树"
+    mermaid: "Mermaid 流程图"
+    tree: "缩进文本树"
+    graph: "文本关系图"
+  graphObjects: "{{count}} 个 Project Graph 对象"
 contextMenu:
+  convertCanvasText: "转换为…"
+  exportSelectedEntityPrgDeepLink: 复制节点链接
+  linkNodeTitle: 链接标题
+  linkNodeAddress: 链接地址
+  invalidLinkNodeAddress: 请输入有效的链接地址
   createTextNode: 创建文本节点
   createConnectPoint: 创建质点
   packToSection: 打包为框
@@ -292,13 +372,17 @@ contextMenu:
   toggleSectionCollapse: 切换折叠状态
   changeColor: 更改颜色
   resetColor: 重置
+  customColor: 自定义颜色…
+  forceTransparentColor: 设为完全透明
+  pen-stroke-color: 更改画笔颜色
+  ungroupSection: 取消分组
   switchMTUEdgeArrow: 切换箭头形态
   mtuEdgeArrowOuter: 箭头外向
   mtuEdgeArrowInner: 箭头内向
   mtuEdgeArrowNone: 关闭箭头显示
   switchMTUEdgeRenderType: 切换渲染形态
   convertToDirectedEdge: 转换为有向边
-  editUrlNodeLink: 编辑URL节点的链接
+  editUrlNodeLink: 编辑链接
   confirm: 确定
   cancel: 取消
 
@@ -416,13 +500,11 @@ settings:
       开启后，右键拖拽连线到空白位置创建文本节点时，会保留源节点的划出边缘，并让新节点从相对边缘接收连线。
       关闭后，这类连线的两端端点都位于实体中心。
   enableRightClickConnect:
-    title: 启用右键点击式连线功能
-    description: |
-      开启后，选中实体并右键点击其他实体时会自动创建连线，且右键菜单仅在空白处显示
-      关闭后，可以在实体上右键直接打开菜单，不会自动创建连线
+    title: 左键连线模式下启用单击连线
+    description: 在左键「连线与劈砍」模式下，先选中节点，再单击目标节点即可连线。
   rightClickConnectEdgeType:
-    title: 右键连线默认类型
-    description: 右键点击式连线时默认创建的连线类型
+    title: 左键单击连线的类型
+    description: 左键「连线与劈砍」模式下通过单击创建的连线类型。
     options:
       normal: 普通连线
       arc: 圆弧线
@@ -697,8 +779,8 @@ settings:
     title: 系统剪贴板粘贴模式
     description: |
       选择从系统剪贴板粘贴内容时使用的技术方案。
-      「自动」模式会根据操作系统自动选择最佳方式（macOS 使用 Web Clipboard API，其他系统使用 Tauri 原生 API）。
-      「WebView」模式始终使用 Web Clipboard API。
+      「自动」模式在桌面应用中使用系统剪贴板，可以读取复制的文件以及图片。
+      「WebView」模式优先使用 Web Clipboard API，失败时尝试系统剪贴板。
       「Tauri」模式始终使用 Tauri 原生 API。
     options:
       auto: 自动
@@ -1615,6 +1697,27 @@ visualSettingsGroup:
     title: 背景设置
 
 keyBinds:
+  pastePlainText:
+    title: "粘贴为纯文本"
+  cut:
+    title: 剪切
+    description: 将选中的节点、分组和内部连线移到剪贴板
+  editCanvasText:
+    title: "编辑文字"
+  openCanvasLink:
+    title: "打开链接"
+  copyCanvasLink:
+    title: "复制地址"
+  copyCanvasAsset:
+    title: "复制图片或 SVG"
+  saveCanvasAsset:
+    title: "另存图片或 SVG"
+  canvasLayoutTools:
+    title: "对齐与布局"
+  canvasTextTools:
+    title: "文本工具"
+  canvasObjectTools:
+    title: "节点与连线工具"
   title: 快捷键绑定
   none: 未绑定快捷键
   test:
@@ -2336,17 +2439,17 @@ keyBinds:
       仅对文本节点生效，auto模式：输入文字不能自动换行，manual模式：宽度为框的宽度，宽度超出自动换行
       默认快捷键说明：t代表transform（变换/调整）
   decreaseFontSize:
-    title: 减小字号
-    description: 减小选中的文本和 LaTeX 节点的字号
+    title: 缩小节点
+    description: 缩小选中的节点。文本和公式通过调整字号缩放。
   increaseFontSize:
-    title: 增大字号
-    description: 增大选中的文本和 LaTeX 节点的字号
+    title: 放大节点
+    description: 放大选中的节点。文本和公式通过调整字号缩放。
   decreaseFontSizeAndSpacing:
-    title: 缩小字号和节点间距
-    description: 同时减小选中节点的字号和间距
+    title: 缩小节点和间距
+    description: 同时缩小选中节点的尺寸和间距
   increaseFontSizeAndSpacing:
-    title: 放大字号和节点间距
-    description: 同时增大选中节点的字号和间距
+    title: 放大节点和间距
+    description: 同时增大选中节点的尺寸和间距
   setFontFamily:
     title: 设置字体
     description: 为选中的文本节点设置自定义 CSS font-family 字体，留空恢复默认字体
@@ -2673,8 +2776,8 @@ keyBinds:
     title: 导出当前视野位置的prg协议链接（有bug）
     description: 导出带有当前视野位置和缩放的 prg 协议链接，目前有已知问题
   exportSelectedEntityPrgDeepLink:
-    title: 导出当前选中物体的prg协议链接（有bug）
-    description: 导出带有当前选中物体定位信息的 prg 协议链接，目前有已知问题
+    title: 复制节点链接
+    description: 复制可以跳转到所选节点的链接
   exportCurrentFilePrgDeepLink:
     title: 导出当前文件的prg协议链接
     description: 导出当前文件的 prg 协议链接
@@ -2697,20 +2800,20 @@ keyBinds:
     title: 生成键盘布局图
     description: 根据当前快捷键配置生成键盘布局图片
   generateNodeGraphByText:
-    title: 根据文本生成网状结构
-    description: 根据纯文本格式的关系描述自动生成网状节点结构
+    title: 粘贴为文本关系图
+    description: 从剪贴板读取文本关系并生成节点与连线
   generateNodeMermaidByText:
-    title: 根据Mermaid生成嵌套结构
-    description: 根据Mermaid格式文本自动生成嵌套框结构
+    title: 粘贴为 Mermaid 流程图
+    description: 从剪贴板读取 Mermaid 流程图并生成可编辑节点与连线
   generateNodeTreeByMarkdown:
-    title: 根据Markdown生成树状结构
-    description: 根据Markdown标题层级自动生成树状节点结构
+    title: 粘贴为 Markdown 标题树
+    description: 根据剪贴板中的 Markdown 标题层级生成节点树
   generateNodeTreeByText:
-    title: 根据文本生成树状结构
-    description: 根据缩进格式的纯文本自动生成树状节点结构
+    title: 粘贴为缩进文本树
+    description: 根据剪贴板中的缩进文本生成节点树
   generateSub:
-    title: 生成
-    description: 根据文本内容自动生成各种节点结构
+    title: 粘贴为结构
+    description: 按所选格式将剪贴板中的文字转换为图
   importFromFolder:
     title: 从文件夹导入
     description: 根据文件夹结构生成框框嵌套图

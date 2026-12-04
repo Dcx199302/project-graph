@@ -1,5 +1,6 @@
 import { Project } from "@/core/Project";
-import { Renderer } from "@/core/render/canvas2d/renderer";
+import { parseLink } from "@/core/service/dataManageService/copyEngine/stringValidTools";
+import { defaultLinkTitle } from "@/utils/linkTitle";
 import { NodeMoveShadowEffect } from "@/core/service/feedbackService/effectEngine/concrete/NodeMoveShadowEffect";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
@@ -7,11 +8,10 @@ import { getTextSize } from "@/utils/font";
 import { Color, ProgressNumber, Vector } from "@graphif/data-structures";
 import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializer";
 import { Rectangle } from "@graphif/shapes";
+import i18next from "i18next";
 
 /**
  * 网页链接节点
- * 通过在舞台上ctrl+v触发创建
- * 一旦创建，url就不能改了，因为也不涉及修改。
  */
 @passExtraAtArg1
 @passObject
@@ -21,6 +21,10 @@ export class UrlNode extends ConnectableEntity {
   uuid: string;
   @serializable
   title: string;
+  @serializable
+  customTitle?: boolean;
+  @serializable
+  fontScaleLevel: number;
   // 网页链接
   @serializable
   url: string;
@@ -29,39 +33,71 @@ export class UrlNode extends ConnectableEntity {
   @serializable
   public collisionBox: CollisionBox;
 
-  static width: number = 300;
-  static height: number = 150;
-  /** 上半部分的高度 */
-  static titleHeight: number = 100;
-  /** 是否正在编辑标题 */
-  _isEditingTitle: boolean = false;
-  /** 鼠标是否悬浮在标题上 */
-  isMouseHoverTitle: boolean = false;
-  /** 鼠标是否悬浮在url上 */
-  isMouseHoverUrl: boolean = false;
+  static readonly minWidth = 108;
+  static readonly height = 72;
+  static readonly padding = 16;
+  static readonly titleSize = 24;
+  static readonly titleWeight = "600";
+  static readonly iconSize = 36;
+  static readonly arrowPaths = [
+    [
+      [12, 24],
+      [24, 12],
+    ],
+    [
+      [15, 12],
+      [24, 12],
+      [24, 21],
+    ],
+  ];
+  isEditingTitle = false;
 
-  public get isEditingTitle() {
-    return this._isEditingTitle;
-  }
-  public set isEditingTitle(value: boolean) {
-    this._isEditingTitle = value;
-    this.project.urlNodeRenderer.render(this);
-  }
   get geometryCenter(): Vector {
     return this.collisionBox.getRectangle().center;
   }
-  /**
-   * 获取上方标题部分的矩形区域
-   */
-  get titleRectangle(): Rectangle {
-    const rect = this.rectangle;
-    return new Rectangle(rect.location, new Vector(rect.size.x, UrlNode.titleHeight));
+
+  get displayTitle(): string {
+    const title = this.title.trim();
+    if (title && title !== this.url) return title;
+    const link = parseLink(this.url, true);
+    return link ? defaultLinkTitle(link) : i18next.t("clipboard:openLink");
   }
-  get urlRectangle(): Rectangle {
-    const rect = this.rectangle;
+
+  get cardTitle(): string {
+    return this.displayTitle.replace(/\s+/g, " ");
+  }
+
+  get cardScale(): number {
+    return 2 ** (this.fontScaleLevel / 2);
+  }
+
+  get padding(): number {
+    return UrlNode.padding * this.cardScale;
+  }
+
+  get titleSize(): number {
+    return UrlNode.titleSize * this.cardScale;
+  }
+
+  private fitCardToTitle(anchorRate = Vector.getZero()): boolean {
+    const textWidth = getTextSize(this.cardTitle, this.titleSize, undefined, UrlNode.titleWeight).x;
+    const width = Math.max(
+      UrlNode.minWidth * this.cardScale,
+      textWidth + this.padding * 3 + UrlNode.iconSize * this.cardScale,
+    );
+    const height = UrlNode.height * this.cardScale;
+    const before = this.rectangle;
+    if (before.width === width && before.height === height) return false;
+    const size = new Vector(width, height);
+    this.collisionBox.shapes[0] = new Rectangle(this.getResizeLocation(before, size, anchorRate), size);
+    return true;
+  }
+
+  get iconRectangle(): Rectangle {
+    const size = UrlNode.iconSize * this.cardScale;
     return new Rectangle(
-      rect.location.add(new Vector(0, UrlNode.titleHeight)),
-      new Vector(rect.size.x, UrlNode.height - UrlNode.titleHeight),
+      new Vector(this.rectangle.right - this.padding - size, this.rectangle.center.y - size / 2),
+      Vector.same(size),
     );
   }
   /**
@@ -101,9 +137,11 @@ export class UrlNode extends ConnectableEntity {
     {
       uuid = crypto.randomUUID() as string,
       title = "",
+      customTitle = undefined as boolean | undefined,
+      fontScaleLevel = 0,
       details = [],
       url = "",
-      collisionBox = new CollisionBox([new Rectangle(Vector.getZero(), new Vector(UrlNode.width, UrlNode.height))]),
+      collisionBox = new CollisionBox([new Rectangle(Vector.getZero(), Vector.getZero())]),
       color = Color.Transparent,
       diagramLayout = undefined as ConnectableEntity["diagramLayout"],
     },
@@ -112,20 +150,21 @@ export class UrlNode extends ConnectableEntity {
     this.uuid = uuid;
     this.details = details;
     this.title = title;
+    this.customTitle = customTitle;
+    this.fontScaleLevel = fontScaleLevel;
     this.url = url;
     this.color = color;
     this.collisionBox = collisionBox;
+    this.fitCardToTitle();
   }
 
   rename(title: string): void {
     this.title = title;
-    this.adjustSizeByText();
+    if (this.fitCardToTitle()) this.updateFatherSectionByMove();
   }
 
-  private adjustSizeByText() {
-    const newSize = getTextSize(this.title, Renderer.FONT_SIZE).add(Vector.same(Renderer.NODE_PADDING).multiply(2));
-    newSize.x = Math.max(newSize.x, UrlNode.width);
-    newSize.y = Math.max(newSize.y, UrlNode.height);
-    this.collisionBox.shapes[0] = new Rectangle(this.rectangle.location.clone(), newSize);
+  public override resizeByStep(step: 1 | -1, anchorRate?: Vector): void {
+    this.fontScaleLevel += step;
+    if (this.fitCardToTitle(anchorRate)) this.updateFatherSectionByMove();
   }
 }

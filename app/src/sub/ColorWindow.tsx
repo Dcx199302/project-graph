@@ -6,11 +6,12 @@ import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { createSubWindow } from "@/core/subWindowOpen";
+import { TabWorkspace } from "@/core/TabWorkspace";
 import { activeResourceTabAtom } from "@/state";
 import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { useAtom } from "jotai";
-import { ArrowRightLeft, Blend, Pipette } from "lucide-react";
+import { ArrowRightLeft, Blend, Pipette, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -30,11 +31,7 @@ export default function ColorWindow() {
     });
   }, []);
 
-  const handleChagneColor = (color: Color) => {
-    return () => {
-      project?.stageObjectColorManager.setSelectedStageObjectColor(color);
-    };
-  };
+  const handleChangeColor = (color: Color) => () => project?.stageObjectColorManager.setSelectedStageObjectColor(color);
 
   return (
     <div className="flex flex-col">
@@ -42,34 +39,34 @@ export default function ColorWindow() {
       <div className="flex flex-wrap items-center justify-center">
         <div
           className="m-1 h-5 w-5 cursor-pointer rounded bg-red-500 hover:scale-125"
-          onClick={handleChagneColor(new Color(239, 68, 68))}
-          onMouseEnter={handleChagneColor(new Color(239, 68, 68))}
+          onClick={handleChangeColor(new Color(239, 68, 68))}
+          onMouseEnter={handleChangeColor(new Color(239, 68, 68))}
         />
         <div
           className="m-1 h-5 w-5 cursor-pointer rounded bg-yellow-500 hover:scale-125"
-          onClick={handleChagneColor(new Color(234, 179, 8))}
-          onMouseEnter={handleChagneColor(new Color(234, 179, 8))}
+          onClick={handleChangeColor(new Color(234, 179, 8))}
+          onMouseEnter={handleChangeColor(new Color(234, 179, 8))}
         />
         <div
           className="m-1 h-5 w-5 cursor-pointer rounded bg-green-600 hover:scale-125"
-          onClick={handleChagneColor(new Color(22, 163, 74))}
-          onMouseEnter={handleChagneColor(new Color(22, 163, 74))}
+          onClick={handleChangeColor(new Color(22, 163, 74))}
+          onMouseEnter={handleChangeColor(new Color(22, 163, 74))}
         />
         <div
           className="m-1 h-5 w-5 cursor-pointer rounded bg-blue-500 hover:scale-125"
-          onClick={handleChagneColor(new Color(59, 130, 246))}
-          onMouseEnter={handleChagneColor(new Color(59, 130, 246))}
+          onClick={handleChangeColor(new Color(59, 130, 246))}
+          onMouseEnter={handleChangeColor(new Color(59, 130, 246))}
         />
         <div
           className="m-1 h-5 w-5 cursor-pointer rounded bg-purple-500 hover:scale-125"
-          onClick={handleChagneColor(new Color(168, 85, 247))}
-          onMouseEnter={handleChagneColor(new Color(168, 85, 247))}
+          onClick={handleChangeColor(new Color(168, 85, 247))}
+          onMouseEnter={handleChangeColor(new Color(168, 85, 247))}
         />
         {/* 清除颜色 */}
         <div
           className="m-1 h-5 w-5 animate-pulse cursor-pointer rounded bg-transparent text-center text-sm hover:scale-125"
-          onClick={handleChagneColor(Color.Transparent)}
-          onMouseEnter={handleChagneColor(Color.Transparent)}
+          onClick={handleChangeColor(Color.Transparent)}
+          onMouseEnter={handleChangeColor(Color.Transparent)}
         >
           <Blend className="h-5 w-5" />
         </div>
@@ -80,45 +77,32 @@ export default function ColorWindow() {
         <input
           type="color"
           id="colorPicker"
-          value="#ff0000"
-          onChange={(e) => {
-            const color = e.target.value;
-            const r = parseInt(color.slice(1, 3), 16);
-            const g = parseInt(color.slice(3, 5), 16);
-            const b = parseInt(color.slice(5, 7), 16);
-            project?.stageObjectColorManager.setSelectedStageObjectColor(new Color(r, g, b));
-          }}
+          defaultValue="#ff0000"
+          onChange={(e) => project?.stageObjectColorManager.setSelectedStageObjectColor(Color.fromHex(e.target.value))}
           onClick={(e) => e.stopPropagation()}
         ></input>
         <Button
           onClick={() => {
-            ColorManagerPanel.open();
+            if (project) TabWorkspace.showProjectPanel(project.id, "colors");
           }}
         >
           打开颜色管理
         </Button>
       </div>
-      {/* <hr className="text-panel-details-text my-2" /> */}
-      {/* 用户颜色库 */}
-      <div className="flex max-w-64 flex-1 flex-wrap items-center justify-center">
-        {currentColors.length === 0 && (
-          <div className="m-1 h-5 w-5 rounded bg-transparent text-center text-sm">暂无颜色</div>
-        )}
-        {currentColors.map((color) => {
-          return (
+      {currentColors.length > 0 && (
+        <div className="flex max-w-64 flex-1 flex-wrap items-center justify-center">
+          {currentColors.map((color) => (
             <div
               className="m-1 h-5 w-5 cursor-pointer rounded hover:scale-125"
               key={color.toString()}
               style={{
                 backgroundColor: `rgba(${color.r}, ${color.g}, ${color.b}, ${color.a})`,
               }}
-              onClick={() => {
-                project?.stageObjectColorManager.setSelectedStageObjectColor(color);
-              }}
+              onClick={handleChangeColor(color)}
             />
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -141,23 +125,21 @@ ColorWindow.open = () => {
  *
  *
  */
-export function ColorManagerPanel() {
-  useEffect(() => {
-    ColorManager.getUserEntityFillColors().then((colors) => {
-      setCurrentColorList(colors);
-    });
-  });
+export function ColorManagerPanel({ project }: { project: Project }) {
   const [preAddColor, setPreAddColor] = useState("#000000");
   const [currentColorList, setCurrentColorList] = useState<Color[]>([]);
-  const [tab] = useAtom(activeResourceTabAtom);
-  const project = tab instanceof Project ? tab : undefined;
+  useEffect(() => {
+    const refresh = () => {
+      void ColorManager.getUserEntityFillColors().then(setCurrentColorList);
+    };
+    refresh();
+    return ColorManager.subscribe(refresh);
+  }, []);
 
   return (
-    <div className="bg-panel-bg flex flex-col p-4">
+    <div className="flex flex-col gap-3 p-3">
       <div>
-        <p>我的颜色库：</p>
-        {/* <ColorDotElement color={Color.Red} /> */}
-        <div className="flex flex-wrap items-center justify-center">
+        <div className="flex flex-wrap items-center gap-1">
           {currentColorList.map((color) => (
             <ColorDotElement
               key={color.toString()}
@@ -172,15 +154,11 @@ export function ColorManagerPanel() {
             />
           ))}
         </div>
-        {currentColorList.length !== 0 && (
-          <div className="text-panel-details-text text-center text-xs">提示：点击颜色可以复制颜色值到待添加颜色</div>
-        )}
       </div>
-      <div className="flex items-center justify-center">
-        <p>添加颜色：</p>
+      <div className="flex flex-wrap items-center gap-2">
         <input
           type="color"
-          id="colorPicker"
+          aria-label="添加颜色"
           value={preAddColor}
           onChange={(e) => {
             const color = e.target.value;
@@ -188,7 +166,7 @@ export function ColorManagerPanel() {
           }}
         ></input>
         <Button
-          className="text-xs"
+          size="sm"
           onClick={() => {
             const color = new Color(
               parseInt(preAddColor.slice(1, 3), 16),
@@ -203,14 +181,15 @@ export function ColorManagerPanel() {
             });
           }}
         >
-          确认添加
+          添加颜色
         </Button>
       </div>
 
-      <div className="flex flex-col">
+      <div className="flex flex-col items-start gap-1">
         <Button
+          variant="ghost"
+          size="sm"
           onClick={() => {
-            if (!project) return;
             const selectedStageObjects = project.stageManager.getSelectedStageObjects();
             if (selectedStageObjects.length === 0) {
               toast.warning("请先选择一个或多个有颜色的节点或连线");
@@ -228,9 +207,11 @@ export function ColorManagerPanel() {
           }}
         >
           <Pipette />
-          将选中的节点颜色添加到库
+          添加所选颜色
         </Button>
         <Button
+          variant="ghost"
+          size="sm"
           onClick={() => {
             ColorManager.organizeUserEntityFillColors();
           }}
@@ -243,39 +224,32 @@ export function ColorManagerPanel() {
   );
 }
 
-ColorManagerPanel.open = () => {
-  createSubWindow("ColorManagerPanel", {
-    title: "调色盘",
-    contextTarget: "activeResourceTab",
-    children: <ColorManagerPanel />,
-    rect: new Rectangle(MouseLocation.clientVector(), new Vector(256, 500)),
-    closeWhenClickOutside: false,
-    closeWhenClickInside: false,
-  });
-};
-
-function ColorDotElement({ color, onclick }: { color: Color; onclick: (e: any) => void }) {
-  const r = color.r;
-  const g = color.g;
-  const b = color.b;
-  const a = color.a;
+function ColorDotElement({ color, onclick }: { color: Color; onclick: () => void }) {
+  const label = color.toHexStringWithoutAlpha();
   return (
-    <div className="my-1">
-      <div
-        className="relative mx-1 h-4 min-w-4 rounded-full hover:cursor-pointer"
-        style={{ backgroundColor: `rgba(${r}, ${g}, ${b}, ${a})` }}
+    <div className="group relative">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-8 border"
+        style={{ backgroundColor: color.toString() }}
+        aria-label={label}
+        title={label}
         onClick={onclick}
+      />
+      <Button
+        type="button"
+        size="icon"
+        variant="outline"
+        className="absolute -top-1 -right-1 size-5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [&_svg]:size-3"
+        aria-label={`移除颜色 ${label}`}
+        onClick={() => {
+          void ColorManager.removeUserEntityFillColor(color);
+        }}
       >
-        <Button
-          className="absolute -top-2 -right-2 h-2 w-2 rounded-full text-xs"
-          onClick={() => {
-            ColorManager.removeUserEntityFillColor(color);
-          }}
-        >
-          x
-        </Button>
-      </div>
-      <span className="mx-0.5 cursor-text rounded bg-black px-1 text-xs text-neutral-300 select-all">{`${r}, ${g}, ${b}`}</span>
+        <X />
+      </Button>
     </div>
   );
 }

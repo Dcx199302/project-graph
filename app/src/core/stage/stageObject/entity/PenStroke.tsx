@@ -42,11 +42,20 @@ export class PenStroke extends Entity {
     this.updateCollisionBoxBySegmentList();
   }
   moveTo(location: Vector): void {
+    this.move(location.subtract(this.collisionBox.getRectangle().location));
+  }
+
+  public override resizeByStep(step: 1 | -1, anchorRate = Vector.getZero()): void {
+    if (this.segments.length < 2) return;
+    const rect = this.collisionBox.getRectangle();
+    const anchor = rect.location.add(new Vector(rect.width * anchorRate.x, rect.height * anchorRate.y));
+    const factor = Math.SQRT2 ** step;
     for (const segment of this.segments) {
-      const delta = location.subtract(segment.location);
-      segment.location = segment.location.add(delta);
+      segment.location = anchor.add(segment.location.subtract(anchor).multiply(factor));
+      segment.pressure *= factor;
     }
     this.updateCollisionBoxBySegmentList();
+    this.updateFatherSectionByMove();
   }
 
   private updateCollisionBoxBySegmentList() {

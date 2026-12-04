@@ -624,9 +624,8 @@ export namespace TextNodeSmartTools {
     }
     const texts = selectedTextNodes.map((node) => (node as TextNode).text);
     const combinedText = texts.join("\n\n");
-    const { default: AIWindow, setAIWindowInitialText } = await import("@/sub/AIWindow");
-    setAIWindowInitialText(combinedText, "请分析以下文本的结构，提取关键概念和关系，生成树形节点图：");
-    AIWindow.open();
+    const { setAIWindowInitialText } = await import("@/sub/AIWindow");
+    setAIWindowInitialText(project, combinedText, "请分析以下文本的结构，提取关键概念和关系，生成树形节点图：");
   }
   export async function generateNetBySelectedTextNodeTextWithAI(project: Project) {
     const selectedTextNodes = project.stageManager.getSelectedEntities().filter((it) => it instanceof TextNode);
@@ -636,9 +635,12 @@ export namespace TextNodeSmartTools {
     }
     const texts = selectedTextNodes.map((node) => (node as TextNode).text);
     const combinedText = texts.join("\n\n");
-    const { default: AIWindow, setAIWindowInitialText } = await import("@/sub/AIWindow");
-    setAIWindowInitialText(combinedText, "请分析以下文本中的因果关系、条件关系、时间顺序等逻辑关系，生成网状关系图：");
-    AIWindow.open();
+    const { setAIWindowInitialText } = await import("@/sub/AIWindow");
+    setAIWindowInitialText(
+      project,
+      combinedText,
+      "请分析以下文本中的因果关系、条件关系、时间顺序等逻辑关系，生成网状关系图：",
+    );
   }
   export async function generateSummaryBySelectedTextNodeTextWithAI(project: Project) {
     const selectedTextNodes = project.stageManager.getSelectedEntities().filter((it) => it instanceof TextNode);
@@ -648,8 +650,7 @@ export namespace TextNodeSmartTools {
     }
     const texts = selectedTextNodes.map((node) => (node as TextNode).text);
     const combinedText = texts.join("\n\n");
-    const { default: AIWindow, setAIWindowInitialText } = await import("@/sub/AIWindow");
-    setAIWindowInitialText(combinedText, "请总结以下文本的核心内容：");
-    AIWindow.open();
+    const { setAIWindowInitialText } = await import("@/sub/AIWindow");
+    setAIWindowInitialText(project, combinedText, "请总结以下文本的核心内容：");
   }
 }

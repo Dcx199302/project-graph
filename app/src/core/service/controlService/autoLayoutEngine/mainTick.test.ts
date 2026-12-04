@@ -12,7 +12,15 @@ vi.mock("@/core/Project", () => ({
 vi.mock("@/core/render/canvas2d/renderer", () => ({ Renderer: { FONT_SIZE: 24 } }));
 vi.mock("@/core/stage/stageObject/association/EdgeCollisionBoxGetter", () => ({ EdgeCollisionBoxGetter: {} }));
 vi.mock("@/core/stage/stageObject/entity/TextNode", () => ({ TextNode: class {} }));
-vi.mock("@/utils/font", () => ({ getMultiLineTextSize: () => new Vector(20, 20) }));
+vi.mock("@/utils/font", () => ({
+  getMultiLineTextSize: (text: string, fontSize: number, lineHeight: number) => {
+    const lines = text.split("\n");
+    return new Vector(
+      Math.max(...lines.map((line) => line.length)) * fontSize * 0.5,
+      lines.length * fontSize * lineHeight,
+    );
+  },
+}));
 
 import type { Project } from "@/core/Project";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
@@ -489,6 +497,50 @@ describe("AutoLayout.autoLayoutMindMap", () => {
     expect(hub.moveTo).not.toHaveBeenCalled();
     expect(source.moveTo).toHaveBeenCalledExactlyOnceWith(new Vector(-415, 0));
   });
+});
+
+it.each([
+  ["bilateralMindMap", "editing"],
+  ["bilateralMindMap", "loading"],
+  ["fishbone", "editing"],
+  ["fishbone", "loading"],
+] as const)("lengthens the %s connection when %s a full-size label", (diagram, action) => {
+  const root = createEntity("root", 0, 0, 100, 80);
+  const target = createEntity("target", 300, 0, 100, 80);
+  for (const node of [root, target]) {
+    vi.mocked(node.moveTo).mockImplementation((location) => {
+      (node.collisionBox.shapes[0] as Rectangle).location = location;
+    });
+  }
+  const project = createMindMapProject([]);
+  const edge = new LineEdge(project, { associationList: [root, target] });
+  vi.spyOn(project.stageManager, "getEdges").mockReturnValue([edge]);
+  vi.spyOn(project.stageManager, "getConnectableEntity").mockReturnValue([root, target]);
+  const layout = new AutoLayout(project);
+  expect(layout.applyManagedDiagram([root, target], diagram, root)).toBe(true);
+  layout.resetDiagramTracking();
+  const originalLength = edge.layoutLines!.at(-1)!.length();
+
+  edge.rename("34123423412342\n123123");
+  expect(edge.needsLayoutLabelSpace(diagram)).toBe(true);
+  if (action === "loading") new AutoLayout(project).resetDiagramTracking(true);
+  else layout.reflowDiagrams();
+
+  const last = edge.layoutLines!.at(-1)!;
+  expect(last.length()).toBeGreaterThan(originalLength);
+  expect(edge.needsLayoutLabelSpace(diagram)).toBe(false);
+  expect(edge.textRectangle.height).toBeCloseTo(2 * edge.textFontSize * 1.2);
+  expect(root.collisionBox.getRectangle().location).toEqual(Vector.getZero());
+
+  vi.mocked(target.moveTo).mockClear();
+  new AutoLayout(project).resetDiagramTracking(true);
+  expect(target.moveTo).not.toHaveBeenCalled();
+
+  if (action === "editing") {
+    edge.rename("");
+    layout.reflowDiagrams();
+    expect(edge.layoutLines!.at(-1)!.length()).toBeCloseTo(originalLength);
+  }
 });
 
 describe("fishbone layout", () => {

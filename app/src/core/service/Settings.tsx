@@ -43,6 +43,354 @@ const projectToolSettingSchemas = createProjectToolSettingSchemas(
   isMac ? MAC_DEFAULT_FONT_FAMILY : DEFAULT_FONT_FAMILY,
 );
 
+const legacyContextMenu = [
+  {
+    type: "group",
+    id: "clipboard-group",
+    layout: "row",
+    children: [
+      { type: "item", id: "copy", icon: "Copy" },
+      { type: "item", id: "paste", icon: "Clipboard" },
+      { type: "item", id: "deleteSelectedStageObjects", icon: "Trash" },
+      { type: "item", id: "undo", icon: "Undo" },
+      { type: "item", id: "changeTagBySelected", icon: "Tag" },
+    ],
+  },
+  {
+    type: "group",
+    id: "align-group",
+    layout: "grid",
+    cols: 3,
+    children: [
+      { type: "item", id: "alignTop", icon: "AlignStartHorizontal" },
+      { type: "item", id: "alignTopToBottomNoSpace", icon: "AlignVerticalJustifyStart" },
+      { type: "separator", id: "sep-1" },
+      { type: "item", id: "alignCenterHorizontal", icon: "AlignCenterHorizontal" },
+      { type: "item", id: "alignVerticalSpaceBetween", icon: "AlignVerticalSpaceBetween" },
+      { type: "item", id: "layoutToSquare", icon: "Grip" },
+      { type: "item", id: "alignBottom", icon: "AlignEndHorizontal" },
+      { type: "item", id: "layoutToTightSquare", icon: "LayoutDashboard" },
+      { type: "separator", id: "sep-2" },
+    ],
+  },
+  {
+    type: "group",
+    id: "align-group-2",
+    layout: "grid",
+    cols: 3,
+    children: [
+      { type: "item", id: "alignLeft", icon: "AlignStartVertical" },
+      { type: "item", id: "alignCenterVertical", icon: "AlignCenterVertical" },
+      { type: "item", id: "alignRight", icon: "AlignEndVertical" },
+      { type: "item", id: "alignLeftToRightNoSpace", icon: "AlignHorizontalJustifyStart" },
+      { type: "item", id: "alignHorizontalSpaceBetween", icon: "AlignHorizontalSpaceBetween" },
+      { type: "separator", id: "sep-3" },
+      { type: "item", id: "adjustSelectedTextNodeWidthMin", icon: "ChevronsRightLeft" },
+      { type: "item", id: "adjustSelectedTextNodeWidthAverage", icon: "MoveHorizontal" },
+      { type: "item", id: "adjustSelectedTextNodeWidthMax", icon: "Code" },
+    ],
+  },
+  {
+    type: "group",
+    id: "tree-group",
+    layout: "grid",
+    cols: 6,
+    children: [
+      { type: "item", id: "treeGraphAdjust", icon: "Network" },
+      { type: "item", id: "treeReverseX", icon: "ArrowLeftRight" },
+      { type: "item", id: "treeReverseY", icon: "ArrowDownUp" },
+      { type: "item", id: "textNodeTreeToSection", icon: "LayoutPanelTop" },
+      { type: "item", id: "textNodeTreeToSectionNoDeep", icon: "PanelsTopLeft" },
+      { type: "item", id: "layoutToTightSquareDeep", icon: "SquareSquare" },
+    ],
+  },
+  {
+    type: "group",
+    id: "dag-group",
+    layout: "grid",
+    cols: 1,
+    children: [{ type: "item", id: "dagGraphAdjust", icon: "Workflow" }],
+  },
+  {
+    type: "setColorForSelected",
+    id: "changeColor",
+    label: "更改颜色",
+    icon: "Palette",
+  },
+  { type: "item", id: "packEntityToSection", icon: "Box" },
+  { type: "item", id: "createUndirectedEdgeFromEntities", icon: "Asterisk" },
+  { type: "item", id: "createMTUEdgeConvex", icon: "SquareRoundCorner" },
+  { type: "item", id: "createTextNodeFromMouseLocation", icon: "TextSelect" },
+  { type: "item", id: "createConnectPointFromMouseLocation", icon: "Dot" },
+  { type: "item", id: "increaseFontSize", label: "放大节点", icon: "Maximize2" },
+  { type: "item", id: "decreaseFontSize", label: "缩小节点", icon: "Minimize2" },
+  { type: "item", id: "toggleTextNodeSizeMode", label: "切换换行模式", icon: "ListEnd" },
+  {
+    type: "sub",
+    id: "text-node-border-style",
+    label: "文本节点边框样式",
+    icon: "SquareDashed",
+    children: [
+      { type: "item", id: "setTextNodeBorderSolid", label: "实线", icon: "Square" },
+      { type: "item", id: "setTextNodeBorderDashed", label: "虚线", icon: "SquareDashed" },
+      { type: "item", id: "setTextNodeBorderNone", label: "无边框", icon: "Slash" },
+    ],
+  },
+  {
+    type: "sub",
+    id: "text-node-tools",
+    label: "文本节点 巧妙操作",
+    icon: "Rabbit",
+    children: [
+      { type: "item", id: "mergeTextNodes", label: "ruá成一个", icon: "SquaresUnite" },
+      { type: "item", id: "splitTextNodes", label: "kēi成多个", icon: "SquareSplitHorizontal" },
+      { type: "item", id: "swapTextAndDetails", label: "详略交换", icon: "Repeat2" },
+      { type: "item", id: "removeFirstCharFromSelectedTextNodes", label: "削头", icon: "ArrowLeftFromLine" },
+      { type: "item", id: "removeLastCharFromSelectedTextNodes", label: "剃尾", icon: "ArrowRightFromLine" },
+      { type: "item", id: "toggleCheckmarkOnTextNodes", label: "打勾勾", icon: "Check" },
+      { type: "item", id: "createTwinTextNode", label: "创建孪生节点", icon: "RefreshCcwDot" },
+      { type: "item", id: "textNodeToSection", icon: "Package" },
+      {
+        type: "sub",
+        id: "connect-tools",
+        label: "连接相关",
+        icon: "Network",
+        children: [
+          { type: "item", id: "graftNodeToTree", label: "嫁接到连线中", icon: "GitPullRequestCreateArrow" },
+          { type: "item", id: "removeNodeFromTree", label: "从连线中摘除", icon: "ArrowLeftFromLine" },
+          { type: "item", id: "connectTopToBottom", label: "向下连一串", icon: "MoveDown" },
+          { type: "item", id: "connectLeftToRight", label: "向右连一串", icon: "MoveRight" },
+          { type: "item", id: "connectAllSelectedEntities", label: "全连接", icon: "Asterisk" },
+        ],
+      },
+      {
+        type: "sub",
+        id: "color-tools",
+        label: "颜色相关",
+        icon: "PaintBucket",
+        children: [
+          { type: "item", id: "increaseBrightness", label: "增加亮度", icon: "Sun" },
+          { type: "item", id: "decreaseBrightness", label: "降低亮度", icon: "SunDim" },
+          { type: "item", id: "changeColorHueUp", label: "增加色相值", icon: "ChevronUp" },
+          { type: "item", id: "changeColorHueDown", label: "降低色相值", icon: "ChevronDown" },
+          { type: "item", id: "changeColorHueMajorUp", label: "大幅度增加色相值", icon: "MoveUp" },
+          { type: "item", id: "changeColorHueMajorDown", label: "大幅度降低色相值", icon: "MoveDown" },
+        ],
+      },
+      {
+        type: "sub",
+        id: "text-node-other-tools",
+        label: "其他",
+        icon: "Ellipsis",
+        children: [
+          {
+            type: "item",
+            id: "changeTextNodeToReferenceBlock",
+            label: "将选中的文本节点转换为引用块",
+            icon: "SquareDashedBottomCode",
+          },
+        ],
+      },
+    ],
+  },
+  { type: "item", id: "openTextNodeByContentExternal", label: "将内容视为路径并打开", icon: "ExternalLink" },
+  { type: "item", id: "editUrlNodeLink", label: "编辑URL节点的链接", icon: "Link" },
+  { type: "item", id: "folderSection", icon: "Package" },
+  { type: "item", id: "toggleSectionLock", label: "锁定/解锁 section 框", icon: "Lock" },
+  {
+    type: "sub",
+    id: "section-border-style",
+    label: "分组框边框样式",
+    icon: "SquareDashed",
+    children: [
+      { type: "item", id: "setSectionBorderSolid", label: "实线", icon: "Square" },
+      { type: "item", id: "setSectionBorderDashed", label: "虚线", icon: "SquareDashed" },
+      { type: "item", id: "setSectionBorderNone", label: "无边框", icon: "Slash" },
+    ],
+  },
+  { type: "item", id: "refreshReferenceBlockNode", label: "刷新引用块", icon: "RefreshCcwDot" },
+  { type: "item", id: "goToReferenceBlockSource", label: "进入该引用块所在的源头位置", icon: "CornerUpRight" },
+  { type: "item", id: "switchEdgeToUndirectedEdge", label: "转换为无向边", icon: "Spline" },
+  { type: "item", id: "switchEdgeToArcEdge", label: "转换为弧形边", icon: "Radius" },
+  {
+    type: "sub",
+    id: "edge-line-type",
+    label: "线条类型",
+    icon: "ArrowRightFromLine",
+    children: [
+      { type: "item", id: "setSelectedEdgesToSolid", label: "实线", icon: "Slash" },
+      { type: "item", id: "setSelectedEdgesToDashed", label: "虚线", icon: "Ellipsis" },
+      { type: "item", id: "setSelectedEdgesToDouble", label: "双实线", icon: "Equal" },
+    ],
+  },
+  {
+    type: "sub",
+    id: "edge-arrow-type",
+    label: "箭头类型",
+    icon: "ArrowRight",
+    children: [
+      { type: "item", id: "setSelectedEdgesArrowDefault", label: "默认箭头", icon: "ArrowRight" },
+      { type: "item", id: "setSelectedEdgesArrowHollowTriangle", label: "空心三角", icon: "Triangle" },
+      { type: "item", id: "setSelectedEdgesArrowFilledTriangle", label: "实心三角", icon: "Play" },
+      { type: "item", id: "setSelectedEdgesArrowHollowDiamond", label: "空心菱形", icon: "Diamond" },
+      { type: "item", id: "setSelectedEdgesArrowFilledDiamond", label: "实心菱形", icon: "Gem" },
+    ],
+  },
+  {
+    type: "group",
+    id: "edge-source-connect-location-group",
+    layout: "grid",
+    cols: 3,
+    children: [
+      { type: "separator", id: "edge-source-connect-location-sep-1" },
+      { type: "item", id: "setSelectedEdgeSourceConnectLocationUp", icon: "ArrowUpFromLine" },
+      { type: "separator", id: "edge-source-connect-location-sep-2" },
+      { type: "item", id: "setSelectedEdgeSourceConnectLocationLeft", icon: "ArrowLeftFromLine" },
+      { type: "item", id: "setSelectedEdgeSourceConnectLocationCenter", icon: "SquareDot" },
+      { type: "item", id: "setSelectedEdgeSourceConnectLocationRight", icon: "ArrowRightFromLine" },
+      { type: "separator", id: "edge-source-connect-location-sep-3" },
+      { type: "item", id: "setSelectedEdgeSourceConnectLocationDown", icon: "ArrowDownFromLine" },
+      { type: "separator", id: "edge-source-connect-location-sep-4" },
+    ],
+  },
+  {
+    type: "group",
+    id: "edge-target-connect-location-group",
+    layout: "grid",
+    cols: 3,
+    children: [
+      { type: "separator", id: "edge-target-connect-location-sep-1" },
+      { type: "item", id: "setSelectedEdgeTargetConnectLocationUp", icon: "ArrowDownToLine" },
+      { type: "separator", id: "edge-target-connect-location-sep-2" },
+      { type: "item", id: "setSelectedEdgeTargetConnectLocationLeft", icon: "ArrowRightToLine" },
+      { type: "item", id: "setSelectedEdgeTargetConnectLocationCenter", icon: "SquareDot" },
+      { type: "item", id: "setSelectedEdgeTargetConnectLocationRight", icon: "ArrowLeftToLine" },
+      { type: "separator", id: "edge-target-connect-location-sep-3" },
+      { type: "item", id: "setSelectedEdgeTargetConnectLocationDown", icon: "ArrowUpToLine" },
+      { type: "separator", id: "edge-target-connect-location-sep-4" },
+    ],
+  },
+  {
+    type: "sub",
+    id: "mtu-edge-arrow",
+    label: "切换无向边箭头",
+    icon: "ArrowUpRight",
+    children: [
+      { type: "item", id: "setMTUEdgeArrowOuter", icon: "Maximize2" },
+      { type: "item", id: "setMTUEdgeArrowInner", icon: "Minimize2" },
+      { type: "item", id: "setMTUEdgeArrowNone", icon: "Slash" },
+    ],
+  },
+  { type: "item", id: "switchMTUEdgeRenderType", icon: "RefreshCcw" },
+  { type: "item", id: "resetMTUEdgeEndpointLocations", label: "重置端点位置到中心", icon: "AlignCenterHorizontal" },
+  { type: "item", id: "switchUndirectedEdgeToEdge", icon: "MoveUpRight" },
+  {
+    type: "setPenStrokeColor",
+    id: "pen-stroke-color",
+    label: "改变画笔颜色",
+    icon: "Palette",
+  },
+  { type: "item", id: "copySelectedImageToClipboard", label: "复制图片到系统剪贴板", icon: "Clipboard" },
+  { type: "item", id: "swapSelectedImageRedBlueChannels", label: "对调图片红蓝通道", icon: "ArrowLeftRight" },
+  { type: "item", id: "compressImage", label: "压缩图片", icon: "Shrink" },
+  { type: "item", id: "setSelectedImageAsBackground", label: "转化为背景图片", icon: "Images" },
+  { type: "item", id: "unsetSelectedImageAsBackground", label: "取消背景化", icon: "SquareSquare" },
+  { type: "item", id: "saveSelectedImagesToProjectDirectory", label: "另存图片到当前prg所在目录下", icon: "Save" },
+] as GlobalMenuNode[];
+
+const contextualMenu = [
+  { type: "item", id: "paste", icon: "Clipboard" },
+  { type: "item", id: "pastePlainText", icon: "Clipboard" },
+  { type: "item", id: "createTextNodeFromMouseLocation", icon: "Plus" },
+  { type: "setPenStrokeColor", id: "pen-stroke-color", icon: "Palette" },
+  { type: "item", id: "editCanvasText", icon: "Pencil" },
+  { type: "item", id: "editEntityDetails", icon: "FileText" },
+  { type: "item", id: "convertCanvasText", icon: "Network" },
+  { type: "item", id: "openCanvasLink", icon: "ExternalLink" },
+  { type: "item", id: "editUrlNodeLink", icon: "Link" },
+  { type: "item", id: "copyCanvasLink", icon: "Copy" },
+  { type: "item", id: "copyCanvasAsset", icon: "Clipboard" },
+  { type: "item", id: "saveCanvasAsset", icon: "Save" },
+  { type: "item", id: "folderSection", icon: "Folder" },
+  { type: "item", id: "toggleSectionLock", icon: "Lock" },
+  ...legacyContextMenu
+    .filter((item) => ["edge-line-type", "edge-arrow-type", "mtu-edge-arrow"].includes(item.id))
+    .map((item) => ({
+      ...item,
+      label: undefined,
+      children: item.children?.map((child) => ({ ...child, label: undefined })),
+    })),
+  { type: "item", id: "copy", icon: "Copy" },
+  { type: "item", id: "exportSelectedEntityPrgDeepLink", icon: "Link" },
+  { type: "item", id: "cut", icon: "Scissors" },
+  { type: "item", id: "packEntityToSection", icon: "Box" },
+  { type: "setColorForSelected", id: "changeColor", icon: "Palette" },
+  { type: "item", id: "deleteSelectedStageObjects", icon: "Trash" },
+] as GlobalMenuNode[];
+
+function menuEntries(items: GlobalMenuNode[]): GlobalMenuNode[] {
+  return items.flatMap((item) =>
+    item.type === "separator" ? [] : item.children ? menuEntries(item.children) : [item],
+  );
+}
+
+const canvasToolGroups = [
+  {
+    type: "sub",
+    id: "canvasLayoutTools",
+    icon: "LayoutGrid",
+    children: menuEntries(
+      legacyContextMenu.filter(
+        (item) => item.type === "group" && item.id !== "clipboard-group" && !item.id.startsWith("edge-"),
+      ),
+    ),
+  },
+  {
+    type: "sub",
+    id: "canvasTextTools",
+    icon: "Type",
+    children: menuEntries(
+      legacyContextMenu.filter((item) =>
+        [
+          "text-node-tools",
+          "text-node-border-style",
+          "increaseFontSize",
+          "decreaseFontSize",
+          "toggleTextNodeSizeMode",
+          "openTextNodeByContentExternal",
+        ].includes(item.id),
+      ),
+    ),
+  },
+  {
+    type: "sub",
+    id: "canvasObjectTools",
+    icon: "Shapes",
+    children: menuEntries(
+      legacyContextMenu.filter(
+        (item) =>
+          !contextualMenu.some((entry) => entry.id === item.id) &&
+          item.type !== "group" &&
+          ![
+            "text-node-tools",
+            "text-node-border-style",
+            "increaseFontSize",
+            "decreaseFontSize",
+            "toggleTextNodeSizeMode",
+            "openTextNodeByContentExternal",
+            "pen-stroke-color",
+            "createConnectPointFromMouseLocation",
+          ].includes(item.id),
+      ),
+    ).concat(
+      menuEntries(legacyContextMenu.filter((item) => item.id.startsWith("edge-") && item.type === "group")),
+      menuEntries(legacyContextMenu).filter((item) =>
+        ["changeTagBySelected", "createConnectPointFromMouseLocation"].includes(item.id),
+      ),
+    ),
+  },
+];
+
 export const settingsSchema = z.object({
   language: z
     .union([z.literal("en"), z.literal("zh_CN"), z.literal("zh_TW"), z.literal("zh_TWC"), z.literal("id")])
@@ -189,6 +537,7 @@ export const settingsSchema = z.object({
   cameraKeyboardScaleRate: z.number().min(0).max(3).default(0.2),
   rectangleSelectWhenRight: z.union([z.literal("intersect"), z.literal("contain")]).default("intersect"),
   rectangleSelectWhenLeft: z.union([z.literal("intersect"), z.literal("contain")]).default("contain"),
+  // 保留旧配置中的点连选项，供左键连线模式和扩展使用。
   enableRightClickConnect: z.boolean().default(true),
   rightClickConnectEdgeType: z.union([z.literal("normal"), z.literal("arc")]).default("arc"),
   defaultEdgeLineType: projectToolSettingSchemas.defaultEdgeLineType,
@@ -320,260 +669,7 @@ export const settingsSchema = z.object({
         cols: z.number().optional(),
       }),
     )
-    .default([
-      {
-        type: "group",
-        id: "clipboard-group",
-        layout: "row",
-        children: [
-          { type: "item", id: "copy", icon: "Copy" },
-          { type: "item", id: "paste", icon: "Clipboard" },
-          { type: "item", id: "deleteSelectedStageObjects", icon: "Trash" },
-          { type: "item", id: "undo", icon: "Undo" },
-          { type: "item", id: "changeTagBySelected", icon: "Tag" },
-        ],
-      },
-      {
-        type: "group",
-        id: "align-group",
-        layout: "grid",
-        cols: 3,
-        children: [
-          { type: "item", id: "alignTop", icon: "AlignStartHorizontal" },
-          { type: "item", id: "alignTopToBottomNoSpace", icon: "AlignVerticalJustifyStart" },
-          { type: "separator", id: "sep-1" },
-          { type: "item", id: "alignCenterHorizontal", icon: "AlignCenterHorizontal" },
-          { type: "item", id: "alignVerticalSpaceBetween", icon: "AlignVerticalSpaceBetween" },
-          { type: "item", id: "layoutToSquare", icon: "Grip" },
-          { type: "item", id: "alignBottom", icon: "AlignEndHorizontal" },
-          { type: "item", id: "layoutToTightSquare", icon: "LayoutDashboard" },
-          { type: "separator", id: "sep-2" },
-        ],
-      },
-      {
-        type: "group",
-        id: "align-group-2",
-        layout: "grid",
-        cols: 3,
-        children: [
-          { type: "item", id: "alignLeft", icon: "AlignStartVertical" },
-          { type: "item", id: "alignCenterVertical", icon: "AlignCenterVertical" },
-          { type: "item", id: "alignRight", icon: "AlignEndVertical" },
-          { type: "item", id: "alignLeftToRightNoSpace", icon: "AlignHorizontalJustifyStart" },
-          { type: "item", id: "alignHorizontalSpaceBetween", icon: "AlignHorizontalSpaceBetween" },
-          { type: "separator", id: "sep-3" },
-          { type: "item", id: "adjustSelectedTextNodeWidthMin", icon: "ChevronsRightLeft" },
-          { type: "item", id: "adjustSelectedTextNodeWidthAverage", icon: "MoveHorizontal" },
-          { type: "item", id: "adjustSelectedTextNodeWidthMax", icon: "Code" },
-        ],
-      },
-      {
-        type: "group",
-        id: "tree-group",
-        layout: "grid",
-        cols: 6,
-        children: [
-          { type: "item", id: "treeGraphAdjust", icon: "Network" },
-          { type: "item", id: "treeReverseX", icon: "ArrowLeftRight" },
-          { type: "item", id: "treeReverseY", icon: "ArrowDownUp" },
-          { type: "item", id: "textNodeTreeToSection", icon: "LayoutPanelTop" },
-          { type: "item", id: "textNodeTreeToSectionNoDeep", icon: "PanelsTopLeft" },
-          { type: "item", id: "layoutToTightSquareDeep", icon: "SquareSquare" },
-        ],
-      },
-      {
-        type: "group",
-        id: "dag-group",
-        layout: "grid",
-        cols: 1,
-        children: [{ type: "item", id: "dagGraphAdjust", icon: "Workflow" }],
-      },
-      {
-        type: "setColorForSelected",
-        id: "changeColor",
-        label: "更改颜色",
-        icon: "Palette",
-      },
-      { type: "item", id: "packEntityToSection", icon: "Box" },
-      { type: "item", id: "createUndirectedEdgeFromEntities", icon: "Asterisk" },
-      { type: "item", id: "createMTUEdgeConvex", icon: "SquareRoundCorner" },
-      { type: "item", id: "createTextNodeFromMouseLocation", icon: "TextSelect" },
-      { type: "item", id: "createConnectPointFromMouseLocation", icon: "Dot" },
-      { type: "item", id: "increaseFontSize", label: "放大字体", icon: "Maximize2" },
-      { type: "item", id: "decreaseFontSize", label: "缩小字体", icon: "Minimize2" },
-      { type: "item", id: "toggleTextNodeSizeMode", label: "切换换行模式", icon: "ListEnd" },
-      {
-        type: "sub",
-        id: "text-node-border-style",
-        label: "文本节点边框样式",
-        icon: "SquareDashed",
-        children: [
-          { type: "item", id: "setTextNodeBorderSolid", label: "实线", icon: "Square" },
-          { type: "item", id: "setTextNodeBorderDashed", label: "虚线", icon: "SquareDashed" },
-          { type: "item", id: "setTextNodeBorderNone", label: "无边框", icon: "Slash" },
-        ],
-      },
-      {
-        type: "sub",
-        id: "text-node-tools",
-        label: "文本节点 巧妙操作",
-        icon: "Rabbit",
-        children: [
-          { type: "item", id: "mergeTextNodes", label: "ruá成一个", icon: "SquaresUnite" },
-          { type: "item", id: "splitTextNodes", label: "kēi成多个", icon: "SquareSplitHorizontal" },
-          { type: "item", id: "swapTextAndDetails", label: "详略交换", icon: "Repeat2" },
-          { type: "item", id: "removeFirstCharFromSelectedTextNodes", label: "削头", icon: "ArrowLeftFromLine" },
-          { type: "item", id: "removeLastCharFromSelectedTextNodes", label: "剃尾", icon: "ArrowRightFromLine" },
-          { type: "item", id: "toggleCheckmarkOnTextNodes", label: "打勾勾", icon: "Check" },
-          { type: "item", id: "createTwinTextNode", label: "创建孪生节点", icon: "RefreshCcwDot" },
-          { type: "item", id: "textNodeToSection", icon: "Package" },
-          {
-            type: "sub",
-            id: "connect-tools",
-            label: "连接相关",
-            icon: "Network",
-            children: [
-              { type: "item", id: "graftNodeToTree", label: "嫁接到连线中", icon: "GitPullRequestCreateArrow" },
-              { type: "item", id: "removeNodeFromTree", label: "从连线中摘除", icon: "ArrowLeftFromLine" },
-              { type: "item", id: "connectTopToBottom", label: "向下连一串", icon: "MoveDown" },
-              { type: "item", id: "connectLeftToRight", label: "向右连一串", icon: "MoveRight" },
-              { type: "item", id: "connectAllSelectedEntities", label: "全连接", icon: "Asterisk" },
-            ],
-          },
-          {
-            type: "sub",
-            id: "color-tools",
-            label: "颜色相关",
-            icon: "PaintBucket",
-            children: [
-              { type: "item", id: "increaseBrightness", label: "增加亮度", icon: "Sun" },
-              { type: "item", id: "decreaseBrightness", label: "降低亮度", icon: "SunDim" },
-              { type: "item", id: "changeColorHueUp", label: "增加色相值", icon: "ChevronUp" },
-              { type: "item", id: "changeColorHueDown", label: "降低色相值", icon: "ChevronDown" },
-              { type: "item", id: "changeColorHueMajorUp", label: "大幅度增加色相值", icon: "MoveUp" },
-              { type: "item", id: "changeColorHueMajorDown", label: "大幅度降低色相值", icon: "MoveDown" },
-            ],
-          },
-          {
-            type: "sub",
-            id: "text-node-other-tools",
-            label: "其他",
-            icon: "Ellipsis",
-            children: [
-              {
-                type: "item",
-                id: "changeTextNodeToReferenceBlock",
-                label: "将选中的文本节点转换为引用块",
-                icon: "SquareDashedBottomCode",
-              },
-            ],
-          },
-        ],
-      },
-      { type: "item", id: "openTextNodeByContentExternal", label: "将内容视为路径并打开", icon: "ExternalLink" },
-      { type: "item", id: "editUrlNodeLink", label: "编辑URL节点的链接", icon: "Link" },
-      { type: "item", id: "folderSection", icon: "Package" },
-      { type: "item", id: "toggleSectionLock", label: "锁定/解锁 section 框", icon: "Lock" },
-      {
-        type: "sub",
-        id: "section-border-style",
-        label: "分组框边框样式",
-        icon: "SquareDashed",
-        children: [
-          { type: "item", id: "setSectionBorderSolid", label: "实线", icon: "Square" },
-          { type: "item", id: "setSectionBorderDashed", label: "虚线", icon: "SquareDashed" },
-          { type: "item", id: "setSectionBorderNone", label: "无边框", icon: "Slash" },
-        ],
-      },
-      { type: "item", id: "refreshReferenceBlockNode", label: "刷新引用块", icon: "RefreshCcwDot" },
-      { type: "item", id: "goToReferenceBlockSource", label: "进入该引用块所在的源头位置", icon: "CornerUpRight" },
-      { type: "item", id: "switchEdgeToUndirectedEdge", label: "转换为无向边", icon: "Spline" },
-      { type: "item", id: "switchEdgeToArcEdge", label: "转换为弧形边", icon: "Radius" },
-      {
-        type: "sub",
-        id: "edge-line-type",
-        label: "线条类型",
-        icon: "ArrowRightFromLine",
-        children: [
-          { type: "item", id: "setSelectedEdgesToSolid", label: "实线", icon: "Slash" },
-          { type: "item", id: "setSelectedEdgesToDashed", label: "虚线", icon: "Ellipsis" },
-          { type: "item", id: "setSelectedEdgesToDouble", label: "双实线", icon: "Equal" },
-        ],
-      },
-      {
-        type: "sub",
-        id: "edge-arrow-type",
-        label: "箭头类型",
-        icon: "ArrowRight",
-        children: [
-          { type: "item", id: "setSelectedEdgesArrowDefault", label: "默认箭头", icon: "ArrowRight" },
-          { type: "item", id: "setSelectedEdgesArrowHollowTriangle", label: "空心三角", icon: "Triangle" },
-          { type: "item", id: "setSelectedEdgesArrowFilledTriangle", label: "实心三角", icon: "Play" },
-          { type: "item", id: "setSelectedEdgesArrowHollowDiamond", label: "空心菱形", icon: "Diamond" },
-          { type: "item", id: "setSelectedEdgesArrowFilledDiamond", label: "实心菱形", icon: "Gem" },
-        ],
-      },
-      {
-        type: "group",
-        id: "edge-source-connect-location-group",
-        layout: "grid",
-        cols: 3,
-        children: [
-          { type: "separator", id: "edge-source-connect-location-sep-1" },
-          { type: "item", id: "setSelectedEdgeSourceConnectLocationUp", icon: "ArrowUpFromLine" },
-          { type: "separator", id: "edge-source-connect-location-sep-2" },
-          { type: "item", id: "setSelectedEdgeSourceConnectLocationLeft", icon: "ArrowLeftFromLine" },
-          { type: "item", id: "setSelectedEdgeSourceConnectLocationCenter", icon: "SquareDot" },
-          { type: "item", id: "setSelectedEdgeSourceConnectLocationRight", icon: "ArrowRightFromLine" },
-          { type: "separator", id: "edge-source-connect-location-sep-3" },
-          { type: "item", id: "setSelectedEdgeSourceConnectLocationDown", icon: "ArrowDownFromLine" },
-          { type: "separator", id: "edge-source-connect-location-sep-4" },
-        ],
-      },
-      {
-        type: "group",
-        id: "edge-target-connect-location-group",
-        layout: "grid",
-        cols: 3,
-        children: [
-          { type: "separator", id: "edge-target-connect-location-sep-1" },
-          { type: "item", id: "setSelectedEdgeTargetConnectLocationUp", icon: "ArrowDownToLine" },
-          { type: "separator", id: "edge-target-connect-location-sep-2" },
-          { type: "item", id: "setSelectedEdgeTargetConnectLocationLeft", icon: "ArrowRightToLine" },
-          { type: "item", id: "setSelectedEdgeTargetConnectLocationCenter", icon: "SquareDot" },
-          { type: "item", id: "setSelectedEdgeTargetConnectLocationRight", icon: "ArrowLeftToLine" },
-          { type: "separator", id: "edge-target-connect-location-sep-3" },
-          { type: "item", id: "setSelectedEdgeTargetConnectLocationDown", icon: "ArrowUpToLine" },
-          { type: "separator", id: "edge-target-connect-location-sep-4" },
-        ],
-      },
-      {
-        type: "sub",
-        id: "mtu-edge-arrow",
-        label: "切换无向边箭头",
-        icon: "ArrowUpRight",
-        children: [
-          { type: "item", id: "setMTUEdgeArrowOuter", icon: "Maximize2" },
-          { type: "item", id: "setMTUEdgeArrowInner", icon: "Minimize2" },
-          { type: "item", id: "setMTUEdgeArrowNone", icon: "Slash" },
-        ],
-      },
-      { type: "item", id: "switchMTUEdgeRenderType", icon: "RefreshCcw" },
-      { type: "item", id: "resetMTUEdgeEndpointLocations", label: "重置端点位置到中心", icon: "AlignCenterHorizontal" },
-      { type: "item", id: "switchUndirectedEdgeToEdge", icon: "MoveUpRight" },
-      {
-        type: "setPenStrokeColor",
-        id: "pen-stroke-color",
-        label: "改变画笔颜色",
-        icon: "Palette",
-      },
-      { type: "item", id: "copySelectedImageToClipboard", label: "复制图片到系统剪贴板", icon: "Clipboard" },
-      { type: "item", id: "swapSelectedImageRedBlueChannels", label: "对调图片红蓝通道", icon: "ArrowLeftRight" },
-      { type: "item", id: "compressImage", label: "压缩图片", icon: "Shrink" },
-      { type: "item", id: "setSelectedImageAsBackground", label: "转化为背景图片", icon: "Images" },
-      { type: "item", id: "unsetSelectedImageAsBackground", label: "取消背景化", icon: "SquareSquare" },
-      { type: "item", id: "saveSelectedImagesToProjectDirectory", label: "另存图片到当前prg所在目录下", icon: "Save" },
-    ] as any),
+    .default(contextualMenu as any),
   disabledExtensions: z.array(z.string()).default([]),
   extensionSettings: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
   defaultFontFamily: projectToolSettingSchemas.defaultFontFamily,
@@ -706,13 +802,6 @@ export const settingsSchema = z.object({
               },
             ],
           },
-          { type: "separator", id: "sep-file-3" },
-          { type: "item", id: "openAttachmentsWindow", icon: "Paperclip" },
-          { type: "item", id: "clickTagPanelButton", icon: "Tag" },
-          { type: "item", id: "openOutlineWindow", icon: "ListTree" },
-          { type: "item", id: "openReferencesWindow", icon: "Link" },
-          { type: "item", id: "openColorManagerWindow", icon: "Palette" },
-          { type: "item", id: "openBackgroundManagerWindow", icon: "Images" },
         ],
       },
       // ===================== 视野 =====================
@@ -741,6 +830,11 @@ export const settingsSchema = z.object({
           { type: "separator", id: "sep-actions-0" },
           { type: "item", id: "undo", icon: "Undo" },
           { type: "item", id: "redo", icon: "Redo" },
+          { type: "item", id: "copy", icon: "Copy" },
+          { type: "item", id: "cut", icon: "Scissors" },
+          { type: "item", id: "paste", icon: "Clipboard" },
+          { type: "item", id: "pastePlainText", icon: "Clipboard" },
+          { type: "item", id: "pasteWithOriginLocation", icon: "Clipboard" },
           { type: "item", id: "releaseKeys", icon: "Keyboard" },
           { type: "item", id: "closeAllSubWindows", icon: "X" },
           { type: "separator", id: "sep-actions-1" },
@@ -757,6 +851,7 @@ export const settingsSchema = z.object({
           },
           { type: "item", id: "openLogicNodePanel", icon: "Workflow" },
           { type: "item", id: "openLogicNodeDocs", icon: "BookOpen" },
+          ...canvasToolGroups,
           { type: "separator", id: "sep-actions-2" },
           { type: "item", id: "clearStage", icon: "Radiation" },
         ],
@@ -993,8 +1088,21 @@ function hasMenuId(nodes: GlobalMenuNode[], id: string): boolean {
   return false;
 }
 
+const movedFileMenuItems = new Set([
+  "sep-file-3",
+  "openAttachmentsWindow",
+  "clickTagPanelButton",
+  "openOutlineWindow",
+  "openReferencesWindow",
+  "openColorManagerWindow",
+  "openBackgroundManagerWindow",
+]);
 const mergedGlobalMenuConfig = mergeGlobalMenuConfig(
-  savedSettings.globalMenuConfig as GlobalMenuNode[],
+  (savedSettings.globalMenuConfig as GlobalMenuNode[]).map((item) =>
+    item.id === "file" && item.children
+      ? { ...item, children: item.children.filter((child) => !movedFileMenuItems.has(child.id)) }
+      : item,
+  ),
   defaultSettings.globalMenuConfig as GlobalMenuNode[],
 );
 // 检查是否缺少 extensions 顶级菜单（旧版本用户升级后需要重置以保证顺序正确）
@@ -1008,18 +1116,32 @@ if (JSON.stringify(finalGlobalMenuConfig) !== JSON.stringify(savedSettings.globa
   await store.save();
 }
 
-const mergedContextMenuConfig = mergeGlobalMenuConfig(
-  savedSettings.contextMenuConfig as GlobalMenuNode[],
-  defaultSettings.contextMenuConfig as GlobalMenuNode[],
-);
-// 检查是否缺少 edge-arrow-type 子菜单或 text-node-border-style 子菜单（旧版本用户）
-// 若缺少，说明是旧配置，直接重置为默认值以保证顺序正确
-const contextMenuNeedsReset =
-  !hasMenuId(mergedContextMenuConfig, "edge-arrow-type") ||
-  !hasMenuId(mergedContextMenuConfig, "text-node-border-style");
-const finalContextMenuConfig = contextMenuNeedsReset
-  ? (defaultSettings.contextMenuConfig as GlobalMenuNode[])
-  : mergedContextMenuConfig;
+function normalizeContextMenu(items: GlobalMenuNode[]): GlobalMenuNode[] {
+  return items.map(({ type, id, label, icon, visible, children, ...layout }) => ({
+    type,
+    id,
+    label,
+    icon,
+    visible: visible ?? true,
+    children: children && normalizeContextMenu(children),
+    ...layout,
+  }));
+}
+
+const savedContextMenu = savedSettings.contextMenuConfig as GlobalMenuNode[];
+const contextDefaults = defaultSettings.contextMenuConfig as GlobalMenuNode[];
+const savedContextMenuJson = JSON.stringify(normalizeContextMenu(savedContextMenu));
+const contextDefaultsBeforeNodeLinks = contextDefaults.filter((item) => item.id !== "exportSelectedEntityPrgDeepLink");
+const previousContextDefaults = contextDefaultsBeforeNodeLinks.filter((item) => item.id !== "pen-stroke-color");
+const olderContextDefaults = previousContextDefaults.filter((item) => item.id !== "cut");
+const finalContextMenuConfig = [
+  legacyContextMenu,
+  contextDefaultsBeforeNodeLinks,
+  previousContextDefaults,
+  olderContextDefaults,
+].some((items) => JSON.stringify(normalizeContextMenu(items)) === savedContextMenuJson)
+  ? contextDefaults
+  : savedContextMenu;
 if (JSON.stringify(finalContextMenuConfig) !== JSON.stringify(savedSettings.contextMenuConfig)) {
   savedSettings.contextMenuConfig = finalContextMenuConfig as Settings["contextMenuConfig"];
   await store.set("contextMenuConfig", finalContextMenuConfig);

@@ -1,110 +1,46 @@
-import { Project } from "@/core/Project";
-import { readImage } from "@tauri-apps/plugin-clipboard-manager";
-import { MouseLocation } from "../../controlService/MouseLocation";
 import { Settings } from "@/core/service/Settings";
-import { applyBlackAndWhite, prepareImageBlobForImport } from "../imageUtils";
-import { toast } from "sonner";
-import { createImageNodeFromBlob } from "../imageNodeFactory";
+import { prepareImageBlobForImport, type PreparedImageBlob } from "../imageUtils";
+import { canvasToPng } from "./systemClipboard";
 
-export class CopyEngineImage {
-  constructor(private project: Project) {}
-
-  public async pasteImageFromTauriClipboard() {
-    // 从系统粘贴板里读取图片
-    const image = await readImage();
-    const { width: origW, height: origH } = await image.size();
-
-    if (origW <= 0 || origH <= 0) return;
-
-    const rgba = await image.rgba();
-    const expectedLength = origW * origH * 4;
-    const clamped = rgba instanceof Uint8ClampedArray ? rgba : new Uint8ClampedArray(rgba);
-    const data =
-      clamped.length === expectedLength
-        ? clamped
-        : (() => {
-            const fixed = new Uint8ClampedArray(expectedLength);
-            fixed.set(clamped.slice(0, Math.min(clamped.length, expectedLength)));
-            return fixed;
-          })();
-
-    const origCanvas = document.createElement("canvas");
-    origCanvas.width = origW;
-    origCanvas.height = origH;
-    const origCtx = origCanvas.getContext("2d")!;
-    origCtx.putImageData(new ImageData(data, origW, origH), 0, 0);
-
-    let w = origW;
-    let h = origH;
-    if (Settings.resizePastedImages) {
-      const maxSize = Settings.maxPastedImageSize;
-      const maxDim = Math.max(w, h);
-      if (maxDim > maxSize) {
-        const scale = maxSize / maxDim;
-        w = Math.round(w * scale);
-        h = Math.round(h * scale);
-      }
-    }
-
+export async function imageAsClipboardPng(blob: Blob): Promise<Blob> {
+  if (blob.type === "image/png") return blob;
+  const image = await createImageBitmap(blob);
+  try {
     const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(origCanvas, 0, 0, w, h);
-
-    if (Settings.compressImageToBlackAndWhite) {
-      applyBlackAndWhite(canvas);
-    }
-
-    const outputType = Settings.compressImageToBlackAndWhite
-      ? "image/png"
-      : Settings.compressImageToWebp
-        ? "image/webp"
-        : "image/png";
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (b) => {
-          if (b) {
-            if (outputType === "image/webp" && !b.type.includes("webp")) {
-              toast.warning("当前系统 webview 不支持 WebP 编码，已回退为 PNG");
-            }
-            resolve(b);
-          } else reject(new Error("canvas.toBlob returned null"));
-        },
-        outputType,
-        Settings.compressImageToBlackAndWhite
-          ? undefined
-          : Settings.compressImageToWebp
-            ? Settings.webpQuality
-            : undefined,
-      );
-    });
-
-    await this.pasteImageBlob(blob);
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas unavailable");
+    context.drawImage(image, 0, 0);
+    return await canvasToPng(canvas);
+  } finally {
+    image.close();
   }
+}
 
-  private async pasteImageBlob(blob: Blob) {
-    const location = this.project.renderer.transformView2World(MouseLocation.vector());
-    await createImageNodeFromBlob(this.project, blob, {
-      location,
-    });
+export async function prepareClipboardImage(blob: Blob): Promise<PreparedImageBlob> {
+  const prepared = await prepareImageBlobForImport(blob);
+  if (prepared.blob.type === "image/gif") {
+    return { ...prepared, blob: await imageAsClipboardPng(prepared.blob) };
   }
+  return prepared;
+}
 
-  public async pasteImageFromWebClipboard() {
-    const clipboard = navigator.clipboard as any;
-    if (!clipboard || typeof clipboard.read !== "function") return false;
-
-    const items = (await clipboard.read()) as Array<{
-      types: readonly string[];
-      getType: (type: string) => Promise<Blob>;
-    }>;
-
-    for (const item of items) {
-      const imageType = item.types.find((t) => t.startsWith("image/"));
-      if (!imageType) continue;
-      const blob = await item.getType(imageType);
-      const prepared = await prepareImageBlobForImport(blob);
-      await this.pasteImageBlob(prepared.blob);
-    }
+export async function prepareClipboardSvg(source: string): Promise<PreparedImageBlob & { scale: number }> {
+  const doc = new DOMParser().parseFromString(source, "image/svg+xml");
+  if (!doc.documentElement.namespaceURI) doc.documentElement.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  const blob = new Blob([new XMLSerializer().serializeToString(doc.documentElement)], { type: "image/svg+xml" });
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const { naturalWidth: width, naturalHeight: height } = image;
+    if (!width || !height) throw new Error("SVG dimensions unavailable");
+    const max = Settings.resizePastedImages ? Settings.maxPastedImageSize : Number.POSITIVE_INFINITY;
+    const scale = Math.min(1, max / Math.max(width, height));
+    return { blob, width: width * scale, height: height * scale, scale };
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }

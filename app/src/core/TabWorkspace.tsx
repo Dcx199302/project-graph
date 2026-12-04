@@ -3,16 +3,18 @@ import {
   activeGroupIdAtom,
   activeResourceTabAtom,
   activeTabAtom,
+  projectPanelAtom,
   store,
   tabDropTargetAtom,
   tabGroupRootAtom,
   tabsAtom,
+  type ProjectPanel,
   type TabDropTarget,
 } from "@/state";
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { startTransition } from "react";
-import { ComponentTab, ComponentTabOptions, isResourceTab, Tab } from "./Tab";
+import { ComponentTab, ComponentTabOptions, isResourceTab, isWelcomeTab, Tab } from "./Tab";
 import {
   createTabGroup,
   findTabGroup,
@@ -124,11 +126,21 @@ export namespace TabWorkspace {
       store.set(activeGroupIdAtom, group.id);
       return;
     }
-    for (const tab of missing) root = insertTabIntoGroup(root, target.id, tab.id);
+    for (const tab of missing) {
+      const group =
+        (isResourceTab(tab) || isWelcomeTab(tab)) && isFixedSideGroupId(target.id)
+          ? (preferMainGroup(root) ?? target)
+          : target;
+      root = insertTabIntoGroup(root, group.id, tab.id);
+    }
     store.set(tabGroupRootAtom, root);
   }
 
   export function open<T extends Tab>(tab: T, splitEdge?: TabDropEdge): T {
+    if (store.get(tabsAtom).includes(tab)) {
+      if (!tab.closing) focus(tab.id);
+      return tab;
+    }
     tab.floatingRect = constrainRect(tab.floatingRect);
     tab.zIndex = maxZIndex() + 1;
     store.set(tabsAtom, [...store.get(tabsAtom), tab]);
@@ -136,7 +148,11 @@ export namespace TabWorkspace {
       dockToSideGroup(tab.id, splitEdge);
     } else if (tab.layout === "docked") {
       const root = store.get(tabGroupRootAtom);
-      const target = findTabGroup(root, store.get(activeGroupIdAtom) ?? "") ?? getTabGroups(root)[0];
+      const activeGroup = findTabGroup(root, store.get(activeGroupIdAtom) ?? "");
+      const target =
+        activeGroup && !((isResourceTab(tab) || isWelcomeTab(tab)) && isFixedSideGroupId(activeGroup.id))
+          ? activeGroup
+          : preferMainGroup(root);
       if (target) {
         store.set(
           tabGroupRootAtom,
@@ -164,15 +180,26 @@ export namespace TabWorkspace {
   }
 
   export function create(options: ComponentTabOptions): ComponentTab {
-    return open(
-      new ComponentTab({
-        ...options,
-        contextResourceTab:
-          options.contextResourceTab ??
-          (options.contextTarget === "activeResourceTab" ? store.get(activeResourceTabAtom) : undefined),
-      }),
-      options.splitEdge,
-    );
+    const contextResourceTab =
+      options.contextResourceTab ??
+      (options.contextTarget === "activeResourceTab" ? store.get(activeResourceTabAtom) : undefined);
+    if (options.reuseKey) {
+      const existing = store
+        .get(tabsAtom)
+        .find(
+          (tab): tab is ComponentTab =>
+            tab instanceof ComponentTab &&
+            !tab.closing &&
+            tab.reuseKey === options.reuseKey &&
+            (options.reuseAcrossProjects || tab.contextResourceTab === contextResourceTab),
+        );
+      if (existing) {
+        if (options.refreshOnReuse) update(existing.id, { children: options.children, title: options.title });
+        focus(existing.id);
+        return existing;
+      }
+    }
+    return open(new ComponentTab({ ...options, contextResourceTab }), options.splitEdge);
   }
 
   export function get(id: string) {
@@ -182,7 +209,10 @@ export namespace TabWorkspace {
   export function update(id: string, options: Partial<Omit<ComponentTabOptions, "rect">> & { rect?: Rectangle }) {
     const tab = get(id);
     if (!tab) return;
-    if (options.children !== undefined && tab instanceof ComponentTab) tab.children = options.children;
+    if (tab instanceof ComponentTab) {
+      if (options.children !== undefined) tab.children = options.children;
+      if (options.title !== undefined) tab.tabTitle = options.title;
+    }
     if (options.layout !== undefined) tab.layout = options.layout;
     if (options.rect !== undefined) tab.floatingRect = constrainRect(options.rect);
     if (options.canDock !== undefined) tab.canDock = options.canDock;
@@ -214,6 +244,11 @@ export namespace TabWorkspace {
     }
     if (isResourceTab(tab)) store.set(activeResourceTabAtom, tab);
     store.set(tabsAtom, [...store.get(tabsAtom)]);
+  }
+
+  export function showProjectPanel(projectId: string, panel: ProjectPanel) {
+    focus(projectId);
+    store.set(projectPanelAtom, { projectId, panel });
   }
 
   export function dock(id: string, index?: number, groupId?: string) {
@@ -281,7 +316,7 @@ export namespace TabWorkspace {
 
   export function float(id: string, location?: Vector) {
     const tab = get(id);
-    if (!tab) return;
+    if (!tab || isWelcomeTab(tab)) return;
     const wasDocked = tab.layout === "docked";
     if (wasDocked) removeFromGroup(id);
     tab.layout = "floating";
@@ -402,7 +437,9 @@ export namespace TabWorkspace {
       const tabRect = candidate.getBoundingClientRect();
       return clientX < tabRect.left + tabRect.width / 2;
     });
-    return { groupId, index: index === -1 ? tabs.length : index };
+    if (index !== -1) return { groupId, index: Number(tabs[index].dataset.pgTabOrder ?? index) };
+    const previous = tabs.at(-1)?.dataset.pgTabOrder;
+    return { groupId, index: previous === undefined ? tabs.length : Number(previous) + 1 };
   }
 
   export function previewDrop(clientX: number, clientY: number, tabBarOnly = false) {

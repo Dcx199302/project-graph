@@ -7,18 +7,14 @@ import {
   type GraphStructureType,
 } from "@/core/algorithm/graphStructureAnalysis";
 import { Project } from "@/core/Project";
-import { RectangleFadeEffect } from "@/core/service/feedbackService/effectEngine/concrete/RectangleFadeEffect";
 import { ConnectableAssociation } from "@/core/stage/stageObject/abstract/Association";
-import { createSubWindow } from "@/core/subWindowOpen";
 import { activeResourceTabAtom } from "@/state";
 import { cn } from "@/utils/cn";
-import { Color, ProgressNumber, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { useAtom } from "jotai";
-import { ListTree, RefreshCcw, SquareDashedMousePointer } from "lucide-react";
+import { ListTree, RefreshCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import i18next from "i18next";
 
 const TYPE_BADGE_CLASS: Record<GraphStructureType, string> = {
   isolated: "bg-muted text-muted-foreground",
@@ -34,7 +30,7 @@ export default function OutlineWindow() {
   return tab instanceof Project ? <ProjectOutline key={tab.id} project={tab} /> : null;
 }
 
-function ProjectOutline({ project }: { project: Project }) {
+export function ProjectOutline({ project }: { project: Project }) {
   const { t } = useTranslation("outlinePanel");
   const [structures, setStructures] = useState<GraphStructure[]>([]);
   const [query, setQuery] = useState("");
@@ -77,7 +73,6 @@ function ProjectOutline({ project }: { project: Project }) {
         }
         return {
           structure,
-          path: sections.join(" / "),
           search: [
             structure.title,
             ...sections,
@@ -93,7 +88,7 @@ function ProjectOutline({ project }: { project: Project }) {
   const visibleEntries = entries.filter(({ search }) => terms.every((term) => search.includes(term)));
   const nodeCount = visibleEntries.reduce((total, { structure }) => total + structure.nodeCount, 0);
 
-  const focusStructure = (structure: GraphStructure, select: boolean) => {
+  const selectStructure = (structure: GraphStructure) => {
     project.controller.resetCountdownTimer();
     const nodes = new Set(
       structure.nodes.map((node) => {
@@ -103,11 +98,9 @@ function ProjectOutline({ project }: { project: Project }) {
       }),
     );
     const associations = structure.associations.filter((edge) => edge.associationList.every((node) => nodes.has(node)));
-    if (select) {
-      project.stageManager.clearSelectAll();
-      for (const node of nodes) node.isSelected = true;
-      for (const association of associations) association.isSelected = true;
-    }
+    project.stageManager.clearSelectAll();
+    for (const node of nodes) node.isSelected = true;
+    for (const association of associations) association.isSelected = true;
     setActiveId(structure.id);
     const rectangles = [
       ...Array.from(nodes, (node) => node.collisionBox.getRectangle()),
@@ -115,17 +108,58 @@ function ProjectOutline({ project }: { project: Project }) {
     ];
     const bounding = Rectangle.getBoundingRectangle(rectangles);
     project.camera.resetByRectangle(bounding);
-    if (!select && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
-      const color = project.stageStyleManager.currentStyle.CollideBoxSelected;
-      project.effects.addEffect(
-        new RectangleFadeEffect(new ProgressNumber(0, 18), bounding, Color.Transparent, color, 2),
-      );
-    }
   };
 
   return (
-    <div className="flex h-full flex-col gap-2 p-3">
-      <div className="flex items-center justify-between gap-2">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="shrink-0 px-3 pt-3 pb-2">
+        <Input
+          aria-label={t("search")}
+          placeholder={t("search")}
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {visibleEntries.length === 0 ? (
+          <div className="text-muted-foreground py-8 text-center text-sm" role="status">
+            {t(structures.length ? "noMatches" : "empty")}
+          </div>
+        ) : (
+          <ul className="divide-border/70 divide-y">
+            {visibleEntries.map(({ structure }) => (
+              <li key={structure.id}>
+                <button
+                  type="button"
+                  aria-current={activeId === structure.id}
+                  aria-label={t("selectTitle", { title: structure.title })}
+                  title={structure.title}
+                  className={cn(
+                    "hover:bg-accent/50 focus-visible:ring-ring grid w-full min-w-0 gap-1 px-3 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
+                    activeId === structure.id && "bg-accent/60",
+                  )}
+                  onClick={() => selectStructure(structure)}
+                >
+                  <span className="truncate text-sm">{structure.title}</span>
+                  <span
+                    className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs"
+                    title={t("edges", { count: structure.edgeCount })}
+                  >
+                    <span className={cn("shrink-0 rounded px-1", TYPE_BADGE_CLASS[structure.type])}>
+                      {t(`types.${structure.type}`)}
+                    </span>
+                    <span className="shrink-0 tabular-nums">{t("nodes", { count: structure.nodeCount })}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <footer className="border-border/70 flex shrink-0 items-center justify-between gap-2 border-t px-3 py-1.5">
         <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
           <ListTree className="size-3.5" />
           <span>
@@ -135,80 +169,15 @@ function ProjectOutline({ project }: { project: Project }) {
         </div>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button size="icon" variant="outline" className="size-7" aria-label={t("refresh")} onClick={refresh}>
+            <Button size="icon" variant="ghost" className="size-7 shrink-0" aria-label={t("refresh")} onClick={refresh}>
               <RefreshCcw className="size-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>{t("refresh")}</TooltipContent>
+          <TooltipContent side="top" sideOffset={6} followCursor={false}>
+            {t("refresh")}
+          </TooltipContent>
         </Tooltip>
-      </div>
-      <Input
-        aria-label={t("search")}
-        placeholder={t("search")}
-        type="search"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
-
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
-        {visibleEntries.length === 0 && (
-          <div className="text-muted-foreground py-8 text-center text-sm" role="status">
-            {t(structures.length ? "noMatches" : "empty")}
-          </div>
-        )}
-        {visibleEntries.map(({ structure, path }) => (
-          <div
-            key={structure.id}
-            className={cn(
-              "hover:bg-accent/50 flex w-full items-center gap-1 rounded-md border pr-1 transition-colors",
-              activeId === structure.id && "bg-accent/60 border-ring/40",
-            )}
-          >
-            <button
-              type="button"
-              aria-current={activeId === structure.id}
-              title={structure.title}
-              className="focus-visible:ring-ring grid min-w-0 flex-1 gap-1 rounded-md px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset"
-              onClick={() => focusStructure(structure, false)}
-            >
-              <span className="truncate text-sm">{structure.title}</span>
-              <span
-                className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs"
-                title={t("edges", { count: structure.edgeCount })}
-              >
-                <span className={cn("shrink-0 rounded px-1", TYPE_BADGE_CLASS[structure.type])}>
-                  {t(`types.${structure.type}`)}
-                </span>
-                <span className="shrink-0 tabular-nums">{t("nodes", { count: structure.nodeCount })}</span>
-                {path && (
-                  <span className="truncate" title={path}>
-                    {path}
-                  </span>
-                )}
-              </span>
-            </button>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-7 shrink-0"
-              title={t("select")}
-              aria-label={t("selectTitle", { title: structure.title })}
-              onClick={() => focusStructure(structure, true)}
-            >
-              <SquareDashedMousePointer className="size-3.5" />
-            </Button>
-          </div>
-        ))}
-      </div>
+      </footer>
     </div>
   );
 }
-
-OutlineWindow.open = () => {
-  createSubWindow("OutlineWindow", {
-    title: i18next.t("outlinePanel:title"),
-    contextTarget: "activeResourceTab",
-    children: <OutlineWindow />,
-    rect: new Rectangle(new Vector(100, 100), new Vector(320, 600)),
-  });
-};

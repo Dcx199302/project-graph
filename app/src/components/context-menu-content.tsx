@@ -1,32 +1,38 @@
 import {
-  ContextMenuContent,
-  ContextMenuItem,
+  ContextMenuContent as Content,
+  ContextMenuGroup as Group,
+  ContextMenuItem as Item,
+  ContextMenuSeparator,
   ContextMenuShortcut,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
+  ContextMenuSub as Sub,
+  ContextMenuSubContent as SubContent,
+  ContextMenuSubTrigger as SubTrigger,
 } from "@/components/ui/context-menu";
-import { Project } from "@/core/Project";
+import type { Project } from "@/core/Project";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 import { allKeyBinds } from "@/core/service/controlService/shortcutKeysEngine/shortcutKeysRegister";
 import { ColorManager } from "@/core/service/feedbackService/ColorManager";
 import { Settings } from "@/core/service/Settings";
-import { activeResourceTabAtom } from "@/state";
+import { Edge } from "@/core/stage/stageObject/association/Edge";
+import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
+import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
+import type { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
+import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
+import { Section } from "@/core/stage/stageObject/entity/Section";
+import { SvgNode } from "@/core/stage/stageObject/entity/SvgNode";
+import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
+import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
+import { StageObjectColorManager } from "@/core/stage/stageManager/concreteMethods/StageObjectColorManager";
+import { parseLink } from "@/core/service/dataManageService/copyEngine/stringValidTools";
 import ColorPaletteWindow from "@/sub/ColorPaletteWindow";
-import ColorWindow from "@/sub/ColorWindow";
-import { Color } from "@graphif/data-structures";
-import { useAtom } from "jotai";
+import { Color, type Vector } from "@graphif/data-structures";
 import type { LucideProps } from "lucide-react";
 import * as LucideIcons from "lucide-react";
-import type { ComponentType, ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { Fragment, type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import KeyTooltip from "./key-tooltip";
-import { Button } from "./ui/button";
 
 // 简化色盘：红绿各有低饱和度行 + 高饱和度行，其余色系各4个 + 黑白灰
-// 排列：grid-cols-4，每行4个色块
-const SIMPLE_PALETTE: (Color | null)[] = [
+const SIMPLE_PALETTE: Color[] = [
   // 红（低饱和度，亮→暗）
   new Color(235, 205, 205),
   new Color(200, 145, 145),
@@ -79,340 +85,311 @@ const SIMPLE_PALETTE: (Color | null)[] = [
   new Color(0, 0, 0),
 ];
 
-const Content = ContextMenuContent;
-const Item = ContextMenuItem;
-const Sub = ContextMenuSub;
-const SubTrigger = ContextMenuSubTrigger;
-const SubContent = ContextMenuSubContent;
+type MenuItem = (typeof Settings)["contextMenuConfig"][number];
+type MenuContext = {
+  selected: StageObject[];
+  editable: StageObject[];
+  canPaste: boolean;
+};
 
-/**
- * 右键菜单
- * @returns
- */
-export default function MyContextMenuContent() {
-  const [tab] = useAtom(activeResourceTabAtom);
-  const p = tab instanceof Project ? tab : undefined;
-  const { t } = useTranslation("contextMenu");
-  const { t: tKeyBind } = useTranslation("keyBinds");
-  const [config] = Settings.use("contextMenuConfig");
+export function isContextActionVisible(id: string, { selected, editable, canPaste }: MenuContext): boolean {
+  const single = selected.length === 1 ? selected[0] : undefined;
+  const canEdit = canPaste && editable.length === selected.length;
+  switch (id) {
+    case "paste":
+    case "pastePlainText":
+    case "createTextNodeFromMouseLocation":
+    case "createConnectPointFromMouseLocation":
+      return canPaste && selected.length === 0;
+    case "editCanvasText":
+    case "convertCanvasText":
+      return canEdit && single instanceof TextNode;
+    case "editEntityDetails":
+      return canEdit && single instanceof TextNode;
+    case "openCanvasLink":
+    case "copyCanvasLink":
+      return single instanceof UrlNode;
+    case "editUrlNodeLink":
+      return canEdit && single instanceof UrlNode;
+    case "exportSelectedEntityPrgDeepLink":
+      return single instanceof Entity;
+    case "copyCanvasAsset":
+    case "saveCanvasAsset":
+      return single instanceof ImageNode || single instanceof SvgNode;
+    case "folderSection":
+    case "toggleSectionLock":
+      return canPaste && single instanceof Section && !single.nearestLockedAncestorSection;
+    case "copy":
+      return selected.some((object) => object instanceof Entity);
+    case "cut":
+      return canPaste && editable.some((object) => object instanceof Entity);
+    case "deleteSelectedStageObjects":
+      return canPaste && editable.length > 0;
+    case "changeColor":
+      return canEdit && selected.some(StageObjectColorManager.canSetColor);
+    case "packEntityToSection":
+      return canEdit && selected.length > 0 && selected.every((object) => object instanceof Entity);
+    case "pen-stroke-color":
+      return canPaste && selected.length === 0 && Settings.mouseLeftMode === "draw";
+    default:
+      if (id.startsWith("setSelectedEdge"))
+        return canEdit && selected.length > 0 && selected.every((object) => object instanceof Edge);
+      if (id.startsWith("setMTUEdgeArrow"))
+        return (
+          canEdit && selected.length > 0 && selected.every((object) => object instanceof MultiTargetUndirectedEdge)
+        );
+      return canEdit;
+  }
+}
 
-  // 加载用户自定义颜色
-  const [userColorList, setUserColorList] = useState<Color[]>([]);
-  useEffect(() => {
-    ColorManager.getUserEntityFillColors().then(setUserColorList);
-    const unsub = ColorManager.subscribe(() => {
-      ColorManager.getUserEntityFillColors().then(setUserColorList);
-    });
-    return unsub;
-  }, []);
-
-  if (!p) return <></>;
-
-  type ContextMenuConfigItem = (typeof Settings)["contextMenuConfig"][number];
-
-  const getIcon = (itemId?: string, iconName?: string) => {
-    if (iconName) {
-      const IconComp = (LucideIcons as unknown as Record<string, ComponentType<LucideProps>>)[iconName];
-      if (IconComp) return <IconComp />;
-    }
-    if (itemId) {
-      const kb = allKeyBinds.find((k) => k.id === itemId);
-      if (kb?.icon) {
-        const IconComp = kb.icon;
-        return <IconComp />;
-      }
-    }
-    return null;
+function ColorSwatch({
+  color,
+  apply,
+  preview,
+}: {
+  color: Color;
+  apply: (color: Color) => void;
+  preview?: (color: Color) => () => void;
+}) {
+  const restore = useRef<() => void>(undefined);
+  useEffect(() => () => restore.current?.(), []);
+  const clearPreview = () => {
+    restore.current?.();
+    restore.current = undefined;
   };
 
-  const getItemTitle = (itemId: string, label?: string) =>
-    label || tKeyBind(`${itemId}.title`, { defaultValue: t(itemId, { defaultValue: itemId }) });
-
-  const checkVisible = (itemId: string) => {
-    const kb = allKeyBinds.find((k) => k.id === itemId);
-    if (kb && kb.when(p) === false) return false;
-    return true;
-  };
-
-  const isConfigVisible = (it: ContextMenuConfigItem): boolean => {
-    if (it.visible === false) return false;
-    if (it.type === "separator") return true;
-    if (it.type === "setColorForSelected") {
-      return p.stageManager.getSelectedStageObjects().some((obj) => "color" in obj);
-    }
-    if (it.type === "group" || it.type === "sub") {
-      return (it.children || []).some(isConfigVisible);
-    }
-    return checkVisible(it.id);
-  };
-
-  const renderButtonGroupChild = (it: ContextMenuConfigItem, isGrid: boolean = false) => {
-    if (!isConfigVisible(it)) return null;
-    if (it.type === "separator") return <div key={it.id} />;
-
-    const uiKb = KeyBindsUI.getUIKeyBind(it.id);
-    const keyBind = uiKb ?? allKeyBinds.find((k) => k.id === it.id);
-
-    return (
-      <KeyTooltip key={`tooltip-${it.id}`} keyId={it.id}>
-        <Button
-          variant="ghost"
-          size="icon"
-          className={isGrid ? "size-6" : ""}
-          onClick={() => {
-            keyBind?.onPress?.(p);
-            if ((keyBind?.isContinuous || keyBind?.onRelease) && keyBind?.onRelease) {
-              setTimeout(() => {
-                keyBind.onRelease?.(p);
-              }, 100);
-            }
-          }}
-        >
-          {getIcon(it.id, it.icon)}
-        </Button>
-      </KeyTooltip>
-    );
-  };
-
-  const renderGridGroupContent = (groupConfig: ContextMenuConfigItem) => (
-    <div
-      key={groupConfig.id}
-      className="grid gap-0"
-      style={{
-        gridTemplateColumns: `repeat(${groupConfig.cols || 3}, 1fr)`,
+  return (
+    <Item
+      aria-label={color.toHexStringWithoutAlpha()}
+      onPointerEnter={() => {
+        if (preview && Settings.colorPanelMouseEnterPreview) restore.current = preview(color);
       }}
-    >
-      {groupConfig.children?.map((it: any) => renderButtonGroupChild(it, true))}
+      onPointerLeave={clearPreview}
+      onSelect={() => {
+        clearPreview();
+        apply(color);
+      }}
+      className="size-5 p-0 outline-offset-1 focus:outline-2"
+      style={{ backgroundColor: color.toString() }}
+    />
+  );
+}
+
+function CustomColorItem({
+  label,
+  initialColor,
+  apply,
+}: {
+  label: string;
+  initialColor: Color;
+  apply: (color: Color) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="relative">
+      <Item
+        onSelect={(event) => {
+          event.preventDefault();
+          input.current?.click();
+        }}
+      >
+        <LucideIcons.Pipette />
+        {label}
+      </Item>
+      <input
+        ref={input}
+        type="color"
+        tabIndex={-1}
+        aria-label={label}
+        defaultValue={initialColor.toHexStringWithoutAlpha()}
+        className="pointer-events-none absolute bottom-1 left-2 size-5 opacity-0"
+        onChange={(event) => apply(Color.fromHex(event.currentTarget.value))}
+      />
     </div>
   );
+}
 
-  const renderSetColorForSelected = (itemConfig: ContextMenuConfigItem) => {
-    const hasColorableSelectedObject = p.stageManager.getSelectedStageObjects().some((it) => "color" in it);
-    if (!hasColorableSelectedObject) return null;
+export default function MyContextMenuContent({ project, location }: { project: Project; location: Vector }) {
+  const { t } = useTranslation(["contextMenu", "keyBinds", "clipboard"]);
+  const [config] = Settings.use("contextMenuConfig");
+  const [customColors, setCustomColors] = useState<Color[]>([]);
+  useEffect(() => {
+    const update = () => {
+      void ColorManager.getUserEntityFillColors().then(setCustomColors);
+    };
+    update();
+    return ColorManager.subscribe(update);
+  }, []);
 
+  const selected = project.stageManager.getSelectedStageObjects();
+  const editable = selected.filter((object) => !project.sectionMethods.isObjectBeLockedBySection(object));
+  const single = selected.length === 1 ? selected[0] : undefined;
+  const context = { selected, editable, canPaste: project.copyEngine.canPaste };
+  const bindingFor = (id: string) => KeyBindsUI.getUIKeyBind(id) ?? allKeyBinds.find((item) => item.id === id);
+  const title = (id: string, label?: string) =>
+    label || t(id, { defaultValue: t("keyBinds:" + id + ".title", { defaultValue: id }) });
+  const icon = (id: string, name?: string) => {
+    const Icon = name
+      ? (LucideIcons as unknown as Record<string, ComponentType<LucideProps>>)[name]
+      : bindingFor(id)?.icon;
+    return Icon ? <Icon /> : undefined;
+  };
+  const run = (id: string) => {
+    if (id === "paste" || id === "pastePlainText")
+      project.copyEngine.paste(id === "paste" ? "smart" : "text", location);
+    else if (id === "createTextNodeFromMouseLocation") {
+      project.camera.stopImmediately();
+      project.controllerUtils.addTextNodeByLocation(location, true, true);
+    } else if (KeyBindsUI.getUIKeyBind(id)) void KeyBindsUI.execute(id, project, "menu");
+    else void bindingFor(id)?.onPress(project, "toolbar");
+  };
+
+  const renderPalette = (item: MenuItem, pen: boolean) => {
+    const setColor = (color: Color) => {
+      if (pen) {
+        Settings.autoFillPenStrokeColor = color.toArray();
+        Settings.autoFillPenStrokeColorEnable = true;
+      } else {
+        project.stageObjectColorManager.setSelectedStageObjectColor(color);
+      }
+    };
+    const preview = pen
+      ? undefined
+      : (color: Color) => project.stageObjectColorManager.previewSelectedStageObjectColor(color);
+    const initialColor = pen
+      ? new Color(...Settings.autoFillPenStrokeColor)
+      : (selected.find(StageObjectColorManager.canSetColor)?.color ?? Color.Transparent);
     return (
-      <Sub key={itemConfig.id}>
+      <Sub key={item.id}>
         <SubTrigger>
-          {getIcon(itemConfig.id, itemConfig.icon)}
-          {getItemTitle(itemConfig.id, itemConfig.label)}
+          {icon(item.id, item.icon)}
+          {title(item.id, item.label)}
         </SubTrigger>
         <SubContent>
-          <Item onClick={() => p.stageObjectColorManager.setSelectedStageObjectColor(Color.Transparent)}>
-            {getIcon("resetSelectedStageObjectColor", "Slash")}
-            {t("resetColor")}
-          </Item>
-
-          <Item className="grid w-fit grid-cols-4 gap-0 bg-transparent!">
-            {SIMPLE_PALETTE.map((color, index) =>
-              color ? (
-                <div
-                  key={index}
-                  className="hover:outline-accent-foreground size-4 -outline-offset-2 hover:outline-2"
-                  style={{ backgroundColor: color.toString() }}
-                  onMouseEnter={() => {
-                    if (!Settings.colorPanelMouseEnterPreview) return;
-                    p.controller.resetCountdownTimer();
-                    p.stageObjectColorManager.setSelectedStageObjectColor(color, true);
-                  }}
-                  onClick={() => {
-                    p.controller.resetCountdownTimer();
-                    p.stageObjectColorManager.setSelectedStageObjectColor(color, false);
-                  }}
-                />
-              ) : (
-                <div key={index} className="size-4" />
-              ),
-            )}
-          </Item>
-          <Item onClick={() => p.stageObjectColorManager.setSelectedStageObjectColor(new Color(11, 45, 14, 0))}>
-            改为强制特殊透明色
-          </Item>
-          <Item onClick={() => ColorWindow.open()}>打开调色板</Item>
-          <Item onClick={() => ColorPaletteWindow.open()}>打开舞台颜色分布表</Item>
+          <Item onSelect={() => setColor(Color.Transparent)}>{t("resetColor")}</Item>
+          <div className="grid grid-cols-8 gap-1 p-1">
+            {[...customColors, ...SIMPLE_PALETTE].map((color, index) => (
+              <ColorSwatch key={index} color={color} apply={setColor} preview={preview} />
+            ))}
+          </div>
+          <CustomColorItem label={t("customColor")} initialColor={initialColor} apply={setColor} />
+          {!pen && (
+            <Item onSelect={() => run("setSelectedStageObjectSpecialTransparentColor")}>
+              {t("forceTransparentColor")}
+            </Item>
+          )}
+          {!pen && <Item onSelect={() => ColorPaletteWindow.open()}>{t("clipboard:openFavorites")}</Item>}
         </SubContent>
       </Sub>
     );
   };
 
-  const renderSetPenStrokeColor = (itemConfig: ContextMenuConfigItem) => {
-    return (
-      <Sub key={itemConfig.id}>
-        <SubTrigger>
-          {getIcon(itemConfig.id, itemConfig.icon)}
-          {getItemTitle(itemConfig.id, itemConfig.label)}
-        </SubTrigger>
-        <SubContent>
-          <Item onClick={() => (Settings.autoFillPenStrokeColor = Color.Transparent.toArray())}>
-            {getIcon("resetPenStrokeColor", "Slash")}
-            {t("resetColor")}
-          </Item>
-          <Item className="grid w-fit grid-cols-4 gap-0 bg-transparent!">
-            {SIMPLE_PALETTE.map((color, index) =>
-              color ? (
-                <div
-                  key={index}
-                  className="hover:outline-accent-foreground size-4 -outline-offset-2 hover:outline-2"
-                  style={{ backgroundColor: color.toString() }}
-                  onMouseEnter={() => {
-                    if (!Settings.colorPanelMouseEnterPreview) return;
-                    p.controller.resetCountdownTimer();
-                    Settings.autoFillPenStrokeColor = color.toArray();
-                  }}
-                  onClick={() => {
-                    p.controller.resetCountdownTimer();
-                    Settings.autoFillPenStrokeColor = color.toArray();
-                  }}
-                />
-              ) : (
-                <div key={index} className="size-4" />
-              ),
+  const renderItem = (item: MenuItem, compact = false): ReactNode => {
+    if (!item.visible && item.visible !== undefined) return null;
+    if (item.type === "separator") return <ContextMenuSeparator key={item.id} />;
+    if (item.children) {
+      if (item.type === "group" && item.layout) {
+        const grid = item.layout === "grid";
+        const actions = item.children.map((child) => (child.type === "separator" ? null : renderItem(child, true)));
+        if (!actions.some(Boolean)) return null;
+        return (
+          <Group
+            key={item.id}
+            className={grid ? "grid gap-1 p-1" : "flex gap-1 p-1"}
+            style={grid ? { gridTemplateColumns: `repeat(${item.cols || 3}, minmax(0, 1fr))` } : undefined}
+          >
+            {item.children.map((child, index) =>
+              grid && child.type === "separator" && child.visible !== false ? <span key={child.id} /> : actions[index],
             )}
-          </Item>
-          <Item onClick={() => ColorWindow.open()}>打开调色板</Item>
-        </SubContent>
-      </Sub>
-    );
-  };
-
-  const renderItem = (itemConfig: ContextMenuConfigItem): ReactNode => {
-    if (!isConfigVisible(itemConfig)) return null;
-
-    if (itemConfig.type === "separator") {
-      return <div key={itemConfig.id} className="bg-border my-1 h-px" />;
-    }
-
-    if (itemConfig.type === "group" && itemConfig.layout === "row") {
+          </Group>
+        );
+      }
+      const children = renderItems(item.children);
+      if (!children.length) return null;
+      if (item.type === "group") return <Fragment key={item.id}>{children}</Fragment>;
       return (
-        <Item key={itemConfig.id} className="gap-0 bg-transparent! p-0">
-          {itemConfig.children?.map((it: any) => renderButtonGroupChild(it))}
-        </Item>
-      );
-    }
-
-    if (itemConfig.type === "group" && itemConfig.layout === "grid") {
-      return (
-        <Item key={itemConfig.id} className="gap-0 bg-transparent! p-0">
-          {renderGridGroupContent(itemConfig)}
-        </Item>
-      );
-    }
-
-    if (itemConfig.type === "setColorForSelected") {
-      return renderSetColorForSelected(itemConfig);
-    }
-
-    if (itemConfig.type === "setPenStrokeColor") {
-      return renderSetPenStrokeColor(itemConfig);
-    }
-
-    if (itemConfig.type === "sub") {
-      return (
-        <Sub key={itemConfig.id}>
+        <Sub key={item.id}>
           <SubTrigger>
-            {getIcon(itemConfig.id, itemConfig.icon)}
-            {getItemTitle(itemConfig.id, itemConfig.label)}
+            {icon(item.id, item.icon)}
+            {title(item.id, item.label)}
           </SubTrigger>
-          <SubContent>{renderItems(itemConfig.children || [])}</SubContent>
+          <SubContent>{children}</SubContent>
         </Sub>
       );
     }
-
-    // Standard item
-    if (!checkVisible(itemConfig.id)) return null;
-    const uiKb = KeyBindsUI.getUIKeyBind(itemConfig.id);
-    const keyBind = uiKb ?? allKeyBinds.find((k) => k.id === itemConfig.id);
-    const action = keyBind?.onPress;
-    const release = keyBind?.onRelease;
-    const isContinuous = keyBind?.isContinuous;
-    const shortcut = uiKb?.key;
-
-    const handleClick = () => {
-      action?.(p);
-      if ((isContinuous || release) && release) {
-        setTimeout(() => {
-          release?.(p);
-        }, 100);
-      }
-    };
-
+    if (!isContextActionVisible(item.id, context)) return null;
+    if (item.type === "setColorForSelected" || item.type === "setPenStrokeColor") {
+      return renderPalette(item, item.type === "setPenStrokeColor");
+    }
+    if (item.id === "convertCanvasText" && single instanceof TextNode) {
+      const options = project.copyEngine.getConversions(single);
+      if (!options.length) return null;
+      return (
+        <Sub key={item.id}>
+          <SubTrigger>
+            {icon(item.id, item.icon)}
+            {title(item.id, item.label)}
+          </SubTrigger>
+          <SubContent>
+            {options.map((format) => (
+              <Item key={format} onSelect={() => project.copyEngine.convert(single, format)}>
+                {t("clipboard:format." + format)}
+              </Item>
+            ))}
+          </SubContent>
+        </Sub>
+      );
+    }
+    const binding = bindingFor(item.id);
+    if (!binding?.onPress || (binding.toolbarWhen ?? binding.when)(project) === false) return null;
+    let label = item.label;
+    if (!label && single instanceof Section) {
+      if (item.id === "folderSection") label = t(single.isCollapsed ? "clipboard:expand" : "clipboard:collapse");
+      if (item.id === "toggleSectionLock") label = t(single.locked ? "clipboard:unlock" : "clipboard:lock");
+      if (item.id === "packEntityToSection") label = t("ungroupSection");
+    }
+    if (!label && item.id === "copyCanvasAsset")
+      label = t(single instanceof SvgNode ? "clipboard:copySvg" : "clipboard:copyImage");
+    if (!label && item.id === "openCanvasLink" && single instanceof UrlNode) {
+      const kind = parseLink(single.url, !project.isDraft)?.kind;
+      label = t(kind === "file" ? "clipboard:openFile" : kind === "app" ? "clipboard:openApp" : "clipboard:openLink");
+    }
+    const shortcut = KeyBindsUI.getUIKeyBind(item.id);
+    const itemIcon = icon(item.id, item.icon);
+    const itemTitle = title(item.id, label);
+    const iconOnly = compact && !!itemIcon;
     return (
-      <Item key={itemConfig.id} onClick={handleClick} disabled={!action}>
-        {getIcon(itemConfig.id, itemConfig.icon)}
-        {getItemTitle(itemConfig.id, itemConfig.label)}
-        {shortcut && <ContextMenuShortcut>{shortcut}</ContextMenuShortcut>}
+      <Item
+        key={item.id}
+        onSelect={() => run(item.id)}
+        aria-label={iconOnly ? itemTitle : undefined}
+        title={iconOnly ? itemTitle : undefined}
+        className={iconOnly ? "size-7 justify-center p-0" : undefined}
+        variant={item.id === "deleteSelectedStageObjects" ? "destructive" : "default"}
+      >
+        {itemIcon}
+        {!iconOnly && itemTitle}
+        {!iconOnly && shortcut?.isEnabled && shortcut.key && <ContextMenuShortcut>{shortcut.key}</ContextMenuShortcut>}
       </Item>
     );
   };
 
-  const renderItems = (items: ContextMenuConfigItem[]) => {
+  function renderItems(items: MenuItem[]) {
     const rendered: ReactNode[] = [];
-
-    const renderUserColorBar = () => {
-      const hasColorableSelectedObject = p.stageManager.getSelectedStageObjects().some((it) => "color" in it);
-      if (!hasColorableSelectedObject || userColorList.length === 0) return;
-
-      rendered.push(
-        <Item key="user-color-bar" className="bg-transparent! p-0">
-          <div
-            className="flex w-54 flex-row gap-0 overflow-x-hidden whitespace-nowrap"
-            onWheelCapture={(e) => {
-              e.stopPropagation();
-              e.currentTarget.scrollLeft += e.deltaY;
-            }}
-          >
-            {userColorList.map((color) => (
-              <div
-                key={color.toString()}
-                className="hover:outline-accent-foreground size-3 shrink-0 -outline-offset-1 hover:outline-2"
-                style={{ backgroundColor: `rgba(${color.r},${color.g},${color.b},${color.a})` }}
-                onMouseEnter={() => {
-                  if (!Settings.colorPanelMouseEnterPreview) return;
-                  p.controller.resetCountdownTimer();
-                  p.stageObjectColorManager.setSelectedStageObjectColor(color, true);
-                }}
-                onClick={() => {
-                  p.controller.resetCountdownTimer();
-                  p.stageObjectColorManager.setSelectedStageObjectColor(color, false);
-                }}
-              />
-            ))}
-          </div>
-        </Item>,
-      );
-    };
-
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-      if (!isConfigVisible(item)) continue;
-
-      if (item.type === "group" && item.layout === "grid") {
-        const gridGroups = [item];
-        while (
-          index + 1 < items.length &&
-          isConfigVisible(items[index + 1]) &&
-          items[index + 1].type === "group" &&
-          items[index + 1].layout === "grid"
-        ) {
-          gridGroups.push(items[index + 1]);
-          index++;
-        }
-
-        rendered.push(
-          <Item key={gridGroups.map((group) => group.id).join("-")} className="gap-0 bg-transparent! p-0">
-            {gridGroups.map((group) => renderGridGroupContent(group))}
-          </Item>,
-        );
-        continue;
+    let separator: ReactNode = null;
+    for (const item of items) {
+      const node = renderItem(item);
+      if (!node) continue;
+      if (item.type === "separator") {
+        if (rendered.length) separator = node;
+      } else {
+        if (separator) rendered.push(separator);
+        separator = null;
+        rendered.push(node);
       }
-
-      if (item.type === "setColorForSelected") {
-        renderUserColorBar();
-      }
-      rendered.push(renderItem(item));
     }
-
     return rendered;
-  };
+  }
 
   return <Content>{renderItems(config)}</Content>;
 }

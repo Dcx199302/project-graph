@@ -8,6 +8,29 @@ findWindow:
   useRegex: Use regular expression
   invalidRegex: Invalid regular expression
 
+canvasTabs:
+  label: Canvas tabs
+  draft: Temporary draft
+  welcome: New tab
+  tools: Tool panels
+  new: New tab
+  close: Close
+  open: Open file
+  search: Search
+  ai: AI assistant
+  settings: Settings
+projectSidebar:
+  label: Canvas tools
+  attachments: Attachments
+  tags: Tags
+  outline: Outline
+  references: References
+  colors: Color library
+  background: Backgrounds
+  collapse: Collapse sidebar
+  expand: Expand sidebar
+  saveForReferences: Save the project to view references.
+  noAttachments: No attachments yet
 outlinePanel:
   title: Outline
   refresh: Refresh outline
@@ -362,9 +385,12 @@ settings:
       straight: Straight Line
       bezier: Bezier Curve
       vertical: Vertical Zigzag Line
+  enableRightClickConnect:
+    title: Connect with a single click in Connect and Cut mode
+    description: Select source nodes and click a target node with the left button in Connect and Cut mode.
   rightClickConnectEdgeType:
-    title: Right-Click Connection Edge Type
-    description: Default edge type created when using right-click connection
+    title: Edge type for left-click connections
+    description: The edge type created with a single click in Connect and Cut mode.
     options:
       normal: Normal Edge
       arc: Arc Curve
@@ -1120,8 +1146,8 @@ settings:
     title: Clipboard Paste Mode
     description: |
       Select the technology used when pasting content from the system clipboard.
-      "Auto" mode automatically selects the best method based on the OS (macOS uses Web Clipboard API, others use Tauri native API).
-      "WebView" mode always uses the Web Clipboard API.
+      "Auto" uses the system clipboard in the desktop app, including copied files and images.
+      "WebView" tries the Web Clipboard API first and falls back to the system clipboard.
       "Tauri" mode always uses the Tauri native API.
     options:
       auto: Auto
@@ -1388,7 +1414,64 @@ globalMenu:
     reportBug: "Report Bug: Comment in Issue #487"
     test: Test Function
 
+clipboard:
+  nodeLinkCopied: Node link copied
+  saveBeforeCopyNodeLink: Save the project before copying a node link
+  nodeLinkType:
+    node: Node
+    section: Section
+    text: Text node
+    link: Link node
+    audio: Audio node
+    video: Video node
+    reference: Reference block
+    point: Connection point
+    image: Image node
+    svg: SVG node
+    formula: Formula node
+    stroke: Pen stroke
+  empty: "The clipboard is empty"
+  noText: "The clipboard contains no text to paste"
+  unsupportedStructure: "The clipboard text cannot be converted to this structure"
+  originRequiresGraph: "Copy nodes in Project Graph first"
+  pasteFailed: "Could not read or paste clipboard content"
+  copyFailed: "Could not copy to the clipboard"
+  cutFailed: "Could not cut the selection"
+  cutChanged: "The content to move has changed. Cut was canceled. Please cut it again."
+  cutMissingAttachment: "A node is missing an attachment. The selection remains on the original canvas."
+  openFailed: "Could not open the link"
+  saveFailed: "Could not save the image"
+  imageFallback: "Could not import the image. Try converting it to PNG or JPEG"
+  svgFallback: "Could not import the SVG. Source or file address was kept when available"
+  firstFrame: "Pasted the first frame of the GIF"
+  unsupportedFile: "This platform provided the file name only"
+  changePaste: "Change paste format"
+  openFavorites: "Open stage color palette"
+  expand: "Expand group"
+  collapse: "Collapse group"
+  lock: "Lock group"
+  unlock: "Unlock group"
+  copySvg: "Copy SVG source"
+  copyImage: "Copy image"
+  openFile: "Open file"
+  openApp: "Open app"
+  openLink: "Open link"
+  format:
+    text: "Plain text"
+    richText: "Formatted Markdown"
+    link: "Link node"
+    svg: "SVG node"
+    markdown: "Markdown heading tree"
+    mermaid: "Mermaid flowchart"
+    tree: "Indented text tree"
+    graph: "Text relationship graph"
+  graphObjects: "{{count}} Project Graph objects"
 contextMenu:
+  convertCanvasText: "Convert to…"
+  exportSelectedEntityPrgDeepLink: Copy Link to Node
+  linkNodeTitle: Link title
+  linkNodeAddress: Link address
+  invalidLinkNodeAddress: Enter a valid link address
   createTextNode: Create Text Node
   createConnectPoint: Create Connection Point
   packToSection: Pack into Section
@@ -1398,13 +1481,17 @@ contextMenu:
   toggleSectionCollapse: Toggle Collapse State
   changeColor: Change Color
   resetColor: Reset Color
+  customColor: Custom Color…
+  forceTransparentColor: Use Fully Transparent Color
+  pen-stroke-color: Change Pen Color
+  ungroupSection: Ungroup
   switchMTUEdgeArrow: Switch Arrow Direction
   mtuEdgeArrowOuter: Arrow Pointing Outward
   mtuEdgeArrowInner: Arrow Pointing Inward
   mtuEdgeArrowNone: Disable Arrow Display
   switchMTUEdgeRenderType: Switch Render Type
   convertToDirectedEdge: Convert to Directed Edge
-  editUrlNodeLink: Edit URL Node Link
+  editUrlNodeLink: Edit link
   confirm: OK
   cancel: Cancel
 
@@ -1579,6 +1666,27 @@ keys:
   wheeldown: Scroll Wheel Down
 
 keyBinds:
+  pastePlainText:
+    title: "Paste as Plain Text"
+  cut:
+    title: Cut
+    description: Move selected nodes, groups, and their internal connections to the clipboard
+  editCanvasText:
+    title: "Edit Text"
+  openCanvasLink:
+    title: "Open Link"
+  copyCanvasLink:
+    title: "Copy Address"
+  copyCanvasAsset:
+    title: "Copy Image or SVG"
+  saveCanvasAsset:
+    title: "Save Image or SVG As"
+  canvasLayoutTools:
+    title: "Alignment and Layout"
+  canvasTextTools:
+    title: "Text Tools"
+  canvasObjectTools:
+    title: "Node and Connection Tools"
   title: Key Bindings
   none: No Key Binding. Click to Bind
   test:
@@ -1917,17 +2025,17 @@ keyBinds:
     title: Exit Software
     description: Exit the software when pressed
   decreaseFontSize:
-    title: Decrease Font Size
-    description: Decrease the font size of selected text and LaTeX nodes.
+    title: Shrink Nodes
+    description: Shrink selected nodes. Text and formulas scale through their font size.
   increaseFontSize:
-    title: Increase Font Size
-    description: Increase the font size of selected text and LaTeX nodes.
+    title: Enlarge Nodes
+    description: Enlarge selected nodes. Text and formulas scale through their font size.
   decreaseFontSizeAndSpacing:
-    title: Decrease Font Size and Node Spacing
-    description: Decrease font size and spacing for the selected nodes together.
+    title: Shrink Nodes and Spacing
+    description: Reduce the size and spacing of selected nodes together.
   increaseFontSizeAndSpacing:
-    title: Increase Font Size and Node Spacing
-    description: Increase font size and spacing for the selected nodes together.
+    title: Enlarge Nodes and Spacing
+    description: Increase the size and spacing of selected nodes together.
   setFontFamily:
     title: Set Font Family
     description: Set a custom CSS font-family for selected text nodes. Leave empty to reset to the default font.
@@ -1944,14 +2052,14 @@ keyBinds:
     title: Merge Text Nodes
     description: Combine the selected text nodes into one, in top-to-bottom order.
   generateNodeGraphByText:
-    title: Generate Graph from Text
-    description: Automatically generate a graph structure from plain text relationship descriptions
+    title: Paste as Text Relationship Graph
+    description: Create nodes and connections from clipboard text
   generateNodeMermaidByText:
-    title: Generate from Mermaid
-    description: Generate nested structure from Mermaid format text
+    title: Paste as Mermaid Flowchart
+    description: Create editable nodes and connections from clipboard Mermaid source
   generateNodeTreeByMarkdown:
-    title: Generate Tree from Markdown
-    description: Generate tree structure from Markdown heading hierarchy
+    title: Paste as Markdown Heading Tree
+    description: Create a node tree from the headings in clipboard Markdown
   openAttachmentsWindow:
     title: Open Attachments Manager
     description: View, add, and manage attachments in the project
@@ -2557,8 +2665,8 @@ controlSettingsGroup:
     title: Export Current View prg Link
     description: Export a prg protocol link with the current view position and zoom
   exportSelectedEntityPrgDeepLink:
-    title: Export Selected Object prg Link
-    description: Export a prg protocol link targeting the currently selected object
+    title: Copy Link to Node
+    description: Copy a link that jumps to the selected node
   exportCurrentFilePrgDeepLink:
     title: Export Current File prg Link
     description: Export a prg protocol link for the current file
@@ -2581,11 +2689,11 @@ controlSettingsGroup:
     title: Generate Keyboard Layout
     description: Generate a keyboard layout image based on current shortcut keys
   generateNodeTreeByText:
-    title: Generate Tree from Text
-    description: Generate tree structure from indented plain text
+    title: Paste as Indented Text Tree
+    description: Create a node tree from indented clipboard text
   generateSub:
-    title: Generate
-    description: Auto-generate node structures from text content
+    title: Paste as Structure
+    description: Convert clipboard text into a graph using the selected format
   importFromFolder:
     title: Import from Folder
     description: Generate nested box diagram from folder structure

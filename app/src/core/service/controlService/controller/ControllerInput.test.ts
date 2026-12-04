@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Vector } from "@graphif/data-structures";
-import { ControllerInput } from "./ControllerInput";
+import { ControllerInput, type ControllerInputHandlers } from "./ControllerInput";
 
 beforeEach(() => {
   vi.stubGlobal("window", new EventTarget());
@@ -42,7 +42,7 @@ function setup() {
     down: vi.fn(),
     move: vi.fn(),
     up: vi.fn(),
-    getClickAction: vi.fn<(event: PointerEvent) => (() => void) | undefined>(),
+    getClickAction: vi.fn<ControllerInputHandlers["getClickAction"]>(),
     middleClick: vi.fn(() => true),
     doubleClick: vi.fn(),
     wheel: vi.fn(),
@@ -203,15 +203,52 @@ describe("unified canvas input", () => {
       expect(handlers.up).toHaveBeenCalledTimes(i + 1);
     }
 
+    const clickX = button === 2 ? 24 : 28;
     pointer("pointerdown", { button, buttons });
-    pointer("pointermove", { button: -1, buttons, clientX: 28 });
+    pointer("pointermove", { button: -1, buttons, clientX: clickX });
     expect(click).not.toHaveBeenCalled();
     expect(handlers.move).toHaveBeenCalledTimes(2);
-    pointer("pointerup", { button, clientX: 28 });
+    pointer("pointerup", { button, clientX: clickX });
     expect(click).toHaveBeenCalledOnce();
     expect(handlers.down).toHaveBeenCalledTimes(2);
     expect(handlers.up).toHaveBeenCalledTimes(2);
     expect(handlers.doubleClick).not.toHaveBeenCalled();
+    input.dispose();
+  });
+
+  it("uses the same five screen pixels for a right click even when canvas coordinates are scaled", () => {
+    const { input, pointer, handlers } = setup();
+    const openContextMenu = vi.fn();
+    handlers.getClickAction.mockReturnValue(openContextMenu);
+
+    pointer("pointerdown", { button: 2, buttons: 2 });
+    pointer("pointermove", { button: -1, buttons: 2, clientX: 25 });
+    expect(handlers.down).not.toHaveBeenCalled();
+    expect(handlers.move).not.toHaveBeenCalled();
+    pointer("pointerup", { button: 2, clientX: 25 });
+    expect(openContextMenu).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ clientX: 7.5 }));
+    expect(handlers.up).not.toHaveBeenCalled();
+
+    pointer("pointerdown", { button: 2, buttons: 2 });
+    pointer("pointermove", { button: -1, buttons: 2, clientX: 26 });
+    expect(handlers.down).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ clientX: 5 }));
+    expect(handlers.move).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ clientX: 8 }));
+    pointer("pointerup", { button: 2, clientX: 20 });
+    expect(handlers.up).toHaveBeenCalledOnce();
+    expect(openContextMenu).toHaveBeenCalledOnce();
+    input.dispose();
+  });
+
+  it("does not start a right drag or open a menu on a stationary multi-button press", () => {
+    const { input, pointer, handlers } = setup();
+    const openContextMenu = vi.fn();
+    handlers.getClickAction.mockReturnValue(openContextMenu);
+    pointer("pointerdown", { button: 2, buttons: 2 });
+    pointer("pointermove", { button: 0, buttons: 3 });
+    pointer("pointerup", { button: 2, buttons: 1 });
+    expect(handlers.down).not.toHaveBeenCalled();
+    expect(handlers.up).not.toHaveBeenCalled();
+    expect(openContextMenu).not.toHaveBeenCalled();
     input.dispose();
   });
 

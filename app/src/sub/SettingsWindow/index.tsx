@@ -1,131 +1,96 @@
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { createSubWindow } from "@/core/subWindowOpen";
-import { ComponentTabContext } from "@/core/Tab";
-import { activeTabAtom, store } from "@/state";
-import { Vector } from "@graphif/data-structures";
-import { Rectangle } from "@graphif/shapes";
+import { store } from "@/state";
+import { atom, useAtom } from "jotai";
 import { Blocks, Brush, Command, HandHeart, Info, Keyboard, Settings, User } from "lucide-react";
-import { useContext, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
-import { useAtomValue } from "jotai";
+import { useTranslation } from "react-i18next";
 import AboutTab from "./about";
 import AccountTab from "./account";
 import CreditsTab from "./credits";
 import CustomizationTab from "./customization";
-import QuickSettingsTab from "./customization/quick-settings";
 import ExtensionsTab from "./extensions";
 import KeyBindsPage from "./keybinds";
 import KeyBindsGlobalPage from "./keybindsGlobal";
 import SettingsTab from "./settings";
 
-type TabName =
-  | "settings"
-  | "linuxRuntime"
-  | "keybinds"
-  | "keybindsGlobal"
-  | "customization"
-  | "about"
-  | "extensions"
-  | "account";
+const sections = [
+  { id: "settings", label: "通用", icon: Settings, Page: SettingsTab },
+  { id: "keybinds", label: "快捷键", icon: Keyboard, Page: KeyBindsPage },
+  { id: "keybindsGlobal", label: "全局快捷键", icon: Command, Page: KeyBindsGlobalPage },
+  { id: "customization", label: "个性化", icon: Brush, Page: CustomizationTab },
+  { id: "account", label: "账户", icon: User, Page: AccountTab },
+  { id: "extensions", label: "扩展", icon: Blocks, Page: ExtensionsTab },
+  { id: "about", label: "关于", icon: Info, Page: AboutTab },
+  { id: "credits", label: "鸣谢", icon: HandHeart, Page: CreditsTab },
+] as const;
 
-export default function SettingsWindow({ defaultTab = "settings" }: { defaultTab?: TabName }) {
-  const [currentTab, setCurrentTab] = useState<TabName>(defaultTab);
-  const owner = useContext(ComponentTabContext);
-  const activeTab = useAtomValue(activeTabAtom);
-  const [navigationHost, setNavigationHost] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    setNavigationHost(document.getElementById("pg-titlebar-navigation"));
-  }, []);
-  const portalHost = owner?.layout === "docked" && activeTab === owner ? navigationHost : null;
-  const navigation = (
-    <div className="scrollbar-hide h-full max-w-full min-w-0 overflow-x-auto rounded-full">
-      <TabsList
-        variant="capsule"
-        className="w-max [&_[data-slot=tabs-indicator]]:rounded-full [&_[role=tab]]:shrink-0 [&_[role=tab]]:rounded-full"
-      >
-        <TabsTrigger value="settings">
-          <Settings />
-          设置
-        </TabsTrigger>
-        <TabsTrigger value="keybinds">
-          <Keyboard />
-          快捷键
-        </TabsTrigger>
-        <TabsTrigger value="keybindsGlobal">
-          <Command />
-          全局快捷键
-        </TabsTrigger>
-        <TabsTrigger value="customization">
-          <Brush />
-          个性化
-        </TabsTrigger>
-        <TabsTrigger value="account">
-          <User />
-          账户
-        </TabsTrigger>
-        <TabsTrigger value="extensions">
-          <Blocks />
-          扩展
-        </TabsTrigger>
-        <TabsTrigger value="about">
-          <Info />
-          关于
-        </TabsTrigger>
-        <TabsTrigger value="credits">
-          <HandHeart />
-          鸣谢
-        </TabsTrigger>
-      </TabsList>
-    </div>
-  );
+type TabName = (typeof sections)[number]["id"];
+const settingsDialogAtom = atom<{ open: boolean; tab: TabName; returnFocus: HTMLElement | null }>({
+  open: false,
+  tab: "settings",
+  returnFocus: null,
+});
 
+export default function SettingsWindow() {
+  const [dialog, setDialog] = useAtom(settingsDialogAtom);
+  const { t } = useTranslation("canvasTabs");
   return (
-    <Tabs
-      data-pg-settings-view
-      value={currentTab}
-      onValueChange={setCurrentTab as any}
-      className="h-full gap-0 overflow-hidden"
-    >
-      {portalHost ? createPortal(navigation, portalHost) : <div className="flex h-10 shrink-0">{navigation}</div>}
-      <TabsContent value="settings" className="min-h-0 overflow-hidden">
-        <SettingsTab />
-      </TabsContent>
-      <TabsContent value="keybinds" className="min-h-0 overflow-hidden">
-        <KeyBindsPage />
-      </TabsContent>
-      <TabsContent value="keybindsGlobal" className="overflow-auto">
-        <KeyBindsGlobalPage />
-      </TabsContent>
-      <TabsContent value="customization" className="overflow-auto">
-        <CustomizationTab />
-      </TabsContent>
-      <TabsContent value="account" className="overflow-auto">
-        <AccountTab />
-      </TabsContent>
-      <TabsContent value="quickSettings" className="overflow-auto">
-        <QuickSettingsTab />
-      </TabsContent>
-      <TabsContent value="extensions" className="overflow-auto">
-        <ExtensionsTab />
-      </TabsContent>
-      <TabsContent value="about" className="overflow-auto">
-        <AboutTab />
-      </TabsContent>
-      <TabsContent value="credits" className="overflow-auto">
-        <CreditsTab />
-      </TabsContent>
-    </Tabs>
+    <Dialog open={dialog.open} onOpenChange={(open) => setDialog((current) => ({ ...current, open }))}>
+      <DialogContent
+        data-pg-settings-dialog
+        aria-describedby={undefined}
+        className="flex h-[min(52rem,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(70rem,calc(100vw-2rem))]"
+        onEscapeKeyDown={(event) => {
+          if (document.querySelector("[data-pg-settings-dialog] [data-pg-recording-shortcut]")) event.preventDefault();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (dialog.returnFocus?.isConnected) {
+            event.preventDefault();
+            dialog.returnFocus.focus();
+          }
+        }}
+      >
+        <DialogHeader className="shrink-0 px-4 py-4 pr-12 text-left sm:px-6">
+          <DialogTitle>{t("settings")}</DialogTitle>
+        </DialogHeader>
+        <Tabs
+          value={dialog.tab}
+          onValueChange={(tab) => setDialog((current) => ({ ...current, tab: tab as TabName }))}
+          className="min-h-0 flex-1 gap-0"
+        >
+          <div className="border-border/70 shrink-0 overflow-x-auto border-b px-2 sm:px-4">
+            <TabsList variant="line" aria-label={t("settings")} className="h-10 min-w-max">
+              {sections.map(({ id, label, icon: Icon }) => (
+                <TabsTrigger key={id} value={id} className="px-2 sm:px-3">
+                  <Icon />
+                  {label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+          {sections.map(({ id, Page }) => (
+            <TabsContent
+              key={id}
+              value={id}
+              className="min-h-0 min-w-0 overflow-auto [--settings-sidebar-width:clamp(8rem,24vw,13rem)] [&_[data-slot=sidebar-container]]:flex [&_[data-slot=sidebar-container]]:w-(--settings-sidebar-width) [&_[data-slot=sidebar-gap]]:w-(--settings-sidebar-width) [&_[data-slot=sidebar]]:block"
+            >
+              <Page />
+            </TabsContent>
+          ))}
+        </Tabs>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-// TODO: page参数
 SettingsWindow.open = (tab: TabName = "settings") => {
-  store.get(activeTabAtom)?.pause();
-  createSubWindow("SettingsWindow", {
-    icon: Settings,
-    title: "设置",
-    children: <SettingsWindow defaultTab={tab} />,
-    rect: Rectangle.inCenter(new Vector(innerWidth > 1653 ? 1240 : innerWidth * 0.75, innerHeight * 0.875)),
-    titleBarOverlay: true,
-  });
+  store.set(settingsDialogAtom, (current) => ({
+    open: true,
+    tab,
+    returnFocus: current.open
+      ? current.returnFocus
+      : document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null,
+  }));
 };

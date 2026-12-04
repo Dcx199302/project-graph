@@ -14,8 +14,6 @@ import { Rectangle } from "@graphif/shapes";
 export class ConnectPoint extends ConnectableEntity {
   // 坍缩状态半径
   static CONNECT_POINT_SHRINK_RADIUS = 15;
-  // 膨胀状态半径
-  static CONNECT_POINT_EXPAND_RADIUS = 15;
 
   get geometryCenter(): Vector {
     return this.collisionBox.getRectangle().center;
@@ -30,42 +28,7 @@ export class ConnectPoint extends ConnectableEntity {
   uuid: string;
 
   get radius(): number {
-    return this._isSelected ? ConnectPoint.CONNECT_POINT_EXPAND_RADIUS : ConnectPoint.CONNECT_POINT_SHRINK_RADIUS;
-  }
-
-  /**
-   * 节点是否被选中
-   */
-
-  /**
-   * 获取节点的选中状态
-   */
-  public get isSelected() {
-    return this._isSelected;
-  }
-
-  public set isSelected(value: boolean) {
-    const oldValue = this._isSelected;
-    if (oldValue === value) {
-      return;
-    }
-    super.isSelected = value;
-
-    const rectangle = this.collisionBox.shapes[0];
-    if (!(rectangle instanceof Rectangle)) {
-      return;
-    }
-
-    const centerLocation = this.geometryCenter.clone();
-    if (value) {
-      // 变为选中，放大
-      rectangle.size = Vector.same(ConnectPoint.CONNECT_POINT_EXPAND_RADIUS * 2);
-      rectangle.location = centerLocation.subtract(Vector.same(ConnectPoint.CONNECT_POINT_EXPAND_RADIUS));
-    } else {
-      // 变为 未选中，缩小
-      rectangle.size = Vector.same(ConnectPoint.CONNECT_POINT_SHRINK_RADIUS * 2);
-      rectangle.location = centerLocation.subtract(Vector.same(ConnectPoint.CONNECT_POINT_SHRINK_RADIUS));
-    }
+    return this.collisionBox.getRectangle().width / 2;
   }
 
   constructor(
@@ -97,6 +60,14 @@ export class ConnectPoint extends ConnectableEntity {
     const newRectangle = this.collisionBox.getRectangle();
     newRectangle.location = location;
     this.collisionBox.shapes[0] = newRectangle;
+    this.updateFatherSectionByMove();
+  }
+
+  public override resizeByStep(step: 1 | -1, anchorRate = Vector.same(0.5)): void {
+    const before = this.collisionBox.getRectangle();
+    if (before.width <= 0) return;
+    const size = before.size.multiply(Math.SQRT2 ** step);
+    this.collisionBox.shapes[0] = new Rectangle(this.getResizeLocation(before, size, anchorRate), size);
     this.updateFatherSectionByMove();
   }
 }

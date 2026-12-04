@@ -25,6 +25,8 @@ import { Color, Vector } from "@graphif/data-structures";
 import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializer";
 import { Line, Rectangle, SymmetryCurve } from "@graphif/shapes";
 
+const layoutLabelPadding = 8;
+
 @passExtraAtArg1
 @passObject
 export class LineEdge extends Edge {
@@ -317,8 +319,41 @@ export class LineEdge extends Edge {
     return Renderer.FONT_SIZE * (this.edgeWidth / 2);
   }
 
+  private getLayoutLabelArrowSpace(layout: PreservedGraphLayout | undefined): number {
+    if (Settings.hideArrowWhenPointingToConnectPoint && this.target instanceof ConnectPoint) return 0;
+    if (this.arrowType === "hollow-diamond" || this.arrowType === "filled-diamond") return 0;
+    if (this.arrowType === "hollow-triangle" || this.arrowType === "filled-triangle") return 16 * this.edgeWidth;
+    return isOrthogonalDiagram(layout) && (!this.arrowType || this.arrowType === "default") ? 0 : 9 * this.edgeWidth;
+  }
+
+  getLayoutLabelSpace(layout: PreservedGraphLayout): Vector {
+    const fontSize = this.textFontSize;
+    const padding = fontSize * 0.4 + layoutLabelPadding + this.getLayoutLabelArrowSpace(layout);
+    return getMultiLineTextSize(this.text, fontSize, 1.2).add(Vector.same(padding));
+  }
+
+  needsLayoutLabelSpace(layout: PreservedGraphLayout): boolean {
+    if (!this.text.trim() || this.graphLayout !== layout) return false;
+    const last = this.layoutLines?.at(-1);
+    if (!last) return false;
+    const space = this.getLayoutLabelSpace(layout);
+    const required = last.start.x === last.end.x ? space.y : space.x;
+    return last.length() + 1e-6 < required;
+  }
+
+  getLayoutLabelCenter(segments = this.layoutLines): Vector | undefined {
+    const last = segments?.at(-1);
+    if (!last) return;
+    const length = last.length();
+    const direction = last.direction().normalize();
+    const arrowSpace = Math.min(length, this.getLayoutLabelArrowSpace(this.graphLayout));
+    return last.start.add(direction.multiply((length - arrowSpace) / 2));
+  }
+
   get textRectangle(): Rectangle {
+    const center = this.getLayoutLabelCenter();
     const textSize = getMultiLineTextSize(this.text, this.textFontSize, 1.2);
+    if (center) return new Rectangle(center.subtract(textSize.divide(2)), textSize);
     // 自环连线的文字位置在节点左上角上方
     if (this.source.uuid === this.target.uuid) {
       const textLocation = this.source.collisionBox.getRectangle().location.add(new Vector(0, -50));
@@ -327,8 +362,7 @@ export class LineEdge extends Edge {
     if (this._shiftingIndex !== 0) {
       return new Rectangle(this.shiftingMidPoint.subtract(textSize.divide(2)), textSize);
     } else {
-      const labelLine = this.layoutLines?.at(-1) ?? this.bodyLine;
-      return new Rectangle(labelLine.midPoint().subtract(textSize.divide(2)), textSize);
+      return new Rectangle(this.bodyLine.midPoint().subtract(textSize.divide(2)), textSize);
     }
   }
 

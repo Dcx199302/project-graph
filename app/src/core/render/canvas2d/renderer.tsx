@@ -177,7 +177,9 @@ export class Renderer {
 
   private renderMainStageElements(viewRectangle: Rectangle) {
     // 先渲染主场景
-    this.renderStageElementsWithoutReactions(viewRectangle);
+    this.project.stageObjectColorManager.renderWithColorPreview(() =>
+      this.renderStageElementsWithoutReactions(viewRectangle),
+    );
     // 交互相关的
     this.project.drawingControllerRenderer.renderTempDrawing();
     this.renderWarningStageObjects();
@@ -203,6 +205,16 @@ export class Renderer {
     this.renderEdges(viewRectangle, singleSelection instanceof LineEdge ? singleSelection : undefined);
     this.project.entityRenderer.renderAllSectionTitles(viewRectangle);
     this.renderTags(viewRectangle);
+    for (const entity of this.project.copyEngine?.pendingCutRoots ?? []) {
+      if (entity.isHiddenBySectionCollapse || this.isOverView(viewRectangle, entity)) continue;
+      this.project.shapeRenderer.renderDashedRect(
+        this.transformWorld2View(entity.collisionBox.getRectangle()).expandFromCenter(4),
+        Color.Transparent,
+        this.project.stageStyleManager.currentStyle.SelectRectangleBorder,
+        2,
+        Renderer.NODE_ROUNDED_RADIUS,
+      );
+    }
     // debug
 
     // debugRender();

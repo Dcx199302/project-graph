@@ -240,10 +240,11 @@ export class ReferenceBlockNode extends ConnectableEntity implements ResizeAble 
     this.scaleUpdate(scaleDiff);
   }
 
-  /**
-   * 获取缩放控制点矩形
-   * 返回右下角的一个小矩形，用于拖拽缩放
-   */
+  public override resizeByStep(step: 1 | -1, anchorRate?: Vector): void {
+    this.resizeUsingHandle(step, (delta) => this.resizeHandle(delta), anchorRate);
+  }
+
+  /** 获取右下角的缩放拖拽区 */
   getResizeHandleRect(): Rectangle {
     const rect = this.collisionBox.getRectangle();
     // 创建一个25x25的矩形，位于右下角

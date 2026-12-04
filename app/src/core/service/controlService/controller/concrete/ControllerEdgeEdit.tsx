@@ -57,6 +57,7 @@ export class ControllerEdgeEditClass extends ControllerClass {
           selectedEdges.forEach((edge) => {
             edge.rename(result);
           });
+          this.project.historyManager.recordStep();
         });
       }
     }

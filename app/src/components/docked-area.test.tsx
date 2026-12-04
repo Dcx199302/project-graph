@@ -14,8 +14,9 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 
 vi.mock("@/core/Project", () => ({ Project: class {}, ProjectState: { Saved: "saved" } }));
-vi.mock("@/core/Tab", () => ({ isResourceTab: () => false }));
+vi.mock("@/core/Tab", () => ({ isResourceTab: () => false, isWelcomeTab: () => false }));
 vi.mock("@/core/TabWorkspace", () => ({ TabWorkspace: {} }));
+vi.mock("./project-sidebar", () => ({ ProjectSidebar: () => null }));
 vi.mock("@/utils/platform", () => ({ isMac: false }));
 vi.mock("@/ProjectTabs", () => ({
   ProjectTabs: () => (
@@ -33,6 +34,7 @@ let space: DOMRect;
 let groupRects: Record<string, DOMRect>;
 let updateLayout: () => void;
 const disconnect = vi.fn();
+const observe = vi.fn();
 const onTitleBarMouseDown = vi.fn();
 const i18n = createInstance();
 
@@ -53,7 +55,7 @@ beforeEach(() => {
       constructor(callback: () => void) {
         updateLayout = callback;
       }
-      observe() {}
+      observe = observe;
       disconnect = disconnect;
     },
   );
@@ -75,7 +77,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function render() {
+async function render(rightPanel?: React.ReactNode) {
   await React.act(async () =>
     root.render(
       <Provider store={store}>
@@ -85,6 +87,7 @@ async function render() {
             onTabClose={vi.fn()}
             onTitleBarMouseDown={onTitleBarMouseDown}
             isClassroomMode={false}
+            rightPanel={rightPanel}
           />
         </I18nextProvider>
         <div data-pg-titlebar-tab-space />
@@ -156,7 +159,7 @@ it("shows zoom on an empty canvas and resets it immediately when clicked", async
     id: "project",
     layout: "docked",
     projectState: ProjectState.Saved,
-    getComponent: () => () => null,
+    getComponent: () => () => <div data-test-canvas />,
     renderer: { getCoverWorldRectangle: vi.fn() },
     stageManager: { getEntities: () => [], getAssociations: () => [], getSelectedStageObjects: () => [] },
     controller: { resetCountdownTimer },
@@ -165,7 +168,20 @@ it("shows zoom on an empty canvas and resets it immediately when clicked", async
   });
   store.set(tabsAtom, [project]);
   store.set(tabGroupRootAtom, createTabGroup([project.id], "main"));
-  await render();
+  await render(<aside id="test-ai-panel" />);
+
+  const bar = container.querySelector<HTMLElement>("[data-pg-window-top-tabs]")!;
+  expect(bar.classList.contains("col-start-2")).toBe(true);
+  expect(container.querySelector("[data-test-canvas]")?.parentElement?.classList.contains("col-start-2")).toBe(true);
+  expect(container.querySelector("#test-ai-panel")?.closest("[data-pg-tab-group-id]")).toBeNull();
+  expect(observe).toHaveBeenCalledWith(bar);
+  let barRect = new DOMRect(300, 0, 600, 40);
+  Object.defineProperty(bar, "getBoundingClientRect", { value: () => barRect });
+  updateLayout();
+  expect([bar.style.paddingLeft, bar.style.paddingRight]).toEqual(["0px", "20px"]);
+  barRect = new DOMRect(44, 0, 856, 40);
+  updateLayout();
+  expect([bar.style.paddingLeft, bar.style.paddingRight]).toEqual(["76px", "20px"]);
 
   const zoom = container.querySelector<HTMLButtonElement>(
     `button[title="${i18n.t("keyBinds:resetCameraScale.title")}"]`,

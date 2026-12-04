@@ -4,6 +4,7 @@ import { Vector } from "@graphif/data-structures";
 import { Project, service } from "@/core/Project";
 import { ControllerAssociationReshapeClass } from "@/core/service/controlService/controller/concrete/ControllerAssociationReshape";
 import { ControllerCameraClass } from "@/core/service/controlService/controller/concrete/ControllerCamera";
+import type { ControllerContextMenuClass } from "@/core/service/controlService/controller/concrete/ControllerContextMenu";
 import { ControllerCuttingClass } from "@/core/service/controlService/controller/concrete/ControllerCutting";
 import { ControllerEdgeEditClass } from "@/core/service/controlService/controller/concrete/ControllerEdgeEdit";
 import { ControllerEntityClickSelectAndMoveClass } from "@/core/service/controlService/controller/concrete/ControllerEntityClickSelectAndMove";
@@ -172,11 +173,18 @@ export class Controller {
         else this.dispatch((c) => c.mouseup(event));
       },
       getClickAction: (event) => {
+        if (event.button === 2) {
+          return (release) => {
+            this.mousedown(event);
+            this.mouseup(release);
+            if (this.contextMenu.shouldHandleInteraction) this.contextMenu.openAt(release);
+          };
+        }
         if (
           Settings.mouseLeftMode === "drag" &&
           !Settings.viewerMode &&
           event.pointerType === "mouse" &&
-          (event.button === 0 || event.button === 2)
+          event.button === 0
         ) {
           return () => {
             if (Settings.mouseLeftMode === "drag") Settings.mouseLeftMode = "selectAndMove";
@@ -343,6 +351,7 @@ declare module "./Controller" {
   interface Controller {
     associationReshape: ControllerAssociationReshapeClass;
     camera: ControllerCameraClass;
+    contextMenu: ControllerContextMenuClass;
     cutting: ControllerCuttingClass;
     edgeEdit: ControllerEdgeEditClass;
     entityClickSelectAndMove: ControllerEntityClickSelectAndMoveClass;

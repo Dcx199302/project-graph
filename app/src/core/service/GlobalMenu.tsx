@@ -4,8 +4,8 @@ import { Extension } from "@/core/extension/Extension";
 import { loadAllServicesAfterInit, loadAllServicesBeforeInit } from "@/core/loadAllServices";
 import { Project, ProjectState } from "@/core/Project";
 import { loadWithProjectOwnership, ProjectOwnershipError, type ProjectOwnershipLease } from "@/core/ProjectOwnership";
-import { isResourceTab } from "@/core/Tab";
 import { TabFactory } from "@/core/TabFactory";
+import { TabWorkspace } from "@/core/TabWorkspace";
 import { activeResourceTabAtom, activeTabAtom, store, tabsAtom } from "@/state";
 import { PathString } from "@/utils/pathString";
 import { isMac } from "@/utils/platform";
@@ -67,10 +67,7 @@ export async function onNewDraft() {
   loadAllServicesBeforeInit(project);
   await project.init();
   loadAllServicesAfterInit(project);
-  store.set(tabsAtom, [...store.get(tabsAtom), project]);
-  store.set(activeTabAtom, project);
-  store.set(activeResourceTabAtom, project);
-  return project;
+  return TabWorkspace.open(project);
 }
 
 export async function onStartCollaboration() {
@@ -159,21 +156,8 @@ export async function onLeaveCollaboration() {
   toast.success("已离开协作房间");
 }
 
-/** 关闭未编辑的空草稿（打开真实文件后清理启动草稿） */
-export async function closeEmptyDrafts(except?: Project) {
-  const { TabWorkspace } = await import("@/core/TabWorkspace");
-  const empties = store
-    .get(tabsAtom)
-    .filter(
-      (tab): tab is Project =>
-        tab instanceof Project && tab !== except && !tab.closing && tab.isDraft && tab.stage.length === 0,
-    );
-  await Promise.all(empties.map((tab) => TabWorkspace.close(tab.id)));
-}
-
 function focusExistingTab(tab: Project | Extension) {
-  store.set(activeTabAtom, tab);
-  if (isResourceTab(tab)) store.set(activeResourceTabAtom, tab);
+  TabWorkspace.focus(tab.id);
   if (tab instanceof Project) tab.loop();
   if (Settings.pauseRenderWhenTabUnfocused) {
     store
@@ -199,7 +183,7 @@ export async function onOpenFile(uri?: URI, source: string = "unknown"): Promise
     .get(tabsAtom)
     .find(
       (tab): tab is Project | Extension =>
-        (tab instanceof Project || tab instanceof Extension) && tab.uri.toString() === uri.toString(),
+        (tab instanceof Project || tab instanceof Extension) && !tab.closing && tab.uri.toString() === uri.toString(),
     );
   if (textuallyMatchingTab) {
     focusExistingTab(textuallyMatchingTab);
@@ -308,9 +292,8 @@ export async function onOpenFile(uri?: URI, source: string = "unknown"): Promise
           loading: "正在打开文件...",
           success: async () => {
             const readFileTime = performance.now() - initializationStartedAt;
-            store.set(tabsAtom, [...store.get(tabsAtom), tab]);
+            TabWorkspace.open(tab);
             finishOpeningProject(tab instanceof Project ? tab : undefined);
-            store.set(activeTabAtom, tab);
             const project = tab instanceof Project ? tab : undefined;
             await RecentFileManager.addRecentFileByUri(uri);
             if (

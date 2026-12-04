@@ -37,7 +37,7 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
   }
 
   public get fillColor(): Color {
-    return this.isBilateralMindMapTopic ? Color.Transparent : this.color;
+    return this.isBilateralMindMapTopic && !this.showColorInMindMap ? Color.Transparent : this.color;
   }
 
   @id
@@ -49,6 +49,15 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
   public collisionBox: CollisionBox;
   @serializable
   color: Color = Color.Transparent;
+  @serializable
+  showColorInMindMap?: true;
+
+  setColor(color: Color) {
+    this.color = color;
+    if (color.a === 0 || this.isBilateralMindMapTopic) {
+      this.showColorInMindMap = color.a > 0 ? true : undefined;
+    }
+  }
 
   /**
    * 字体缩放级别，整数，基准值为0，对应默认字体大小
@@ -121,6 +130,7 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
       details = [],
       collisionBox = new CollisionBox([new Rectangle(Vector.getZero(), Vector.getZero())]),
       color = Color.Transparent,
+      showColorInMindMap,
       sizeAdjust = "auto",
       fontScaleLevel = 0,
       fontFamily = "",
@@ -132,6 +142,7 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
       text?: string;
       details?: Value;
       color?: Color;
+      showColorInMindMap?: true;
       sizeAdjust?: "auto" | "manual";
       collisionBox?: CollisionBox;
       fontScaleLevel?: number;
@@ -148,6 +159,7 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     this.details = details;
     this.collisionBox = collisionBox;
     this.color = color;
+    this.showColorInMindMap = showColorInMindMap;
     this.sizeAdjust = sizeAdjust;
     this.fontScaleLevel = fontScaleLevel;
     this.fontFamily = fontFamily;
@@ -225,21 +237,7 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
    * @param anchorRate 可选。缩放时保持固定的锚点（矩形内比例，如 (0.5,0.5) 为中心）。不传则保持左上角不变。
    */
   public increaseFontSize(anchorRate?: Vector): void {
-    this.fontScaleLevel++;
-    this.updateFontSizeCache();
-    if (this.sizeAdjust === "auto") {
-      const oldRect = this.rectangle.clone();
-      this.adjustSizeByText();
-      if (anchorRate) {
-        this._adjustLocationToKeepAnchor(oldRect, anchorRate);
-      }
-    } else if (this.sizeAdjust === "manual") {
-      this.resizeHandle(Vector.getZero());
-      if (anchorRate) {
-        const oldRect = this.rectangle.clone();
-        this._adjustLocationToKeepAnchor(oldRect, new Vector(anchorRate.x, 0));
-      }
-    }
+    this.resizeByStep(1, anchorRate);
   }
 
   /**
@@ -247,33 +245,21 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
    * @param anchorRate 可选。缩放时保持固定的锚点（矩形内比例）。不传则保持左上角不变。
    */
   public decreaseFontSize(anchorRate?: Vector): void {
-    this.fontScaleLevel--;
+    this.resizeByStep(-1, anchorRate);
+  }
+
+  public override resizeByStep(step: 1 | -1, anchorRate?: Vector): void {
+    this.fontScaleLevel += step;
     this.updateFontSizeCache();
     if (this.sizeAdjust === "auto") {
       const oldRect = this.rectangle.clone();
       this.adjustSizeByText();
       if (anchorRate) {
-        this._adjustLocationToKeepAnchor(oldRect, anchorRate);
+        this.keepResizeAnchor(oldRect, anchorRate);
       }
     } else if (this.sizeAdjust === "manual") {
       this.resizeHandle(Vector.getZero());
-      if (anchorRate) {
-        const oldRect = this.rectangle.clone();
-        this._adjustLocationToKeepAnchor(oldRect, new Vector(anchorRate.x, 0));
-      }
     }
-  }
-
-  /**
-   * 在尺寸已变更后，根据旧矩形和锚点比例调整 location，使锚点在世界坐标中保持不变
-   */
-  private _adjustLocationToKeepAnchor(oldRect: Rectangle, anchorRate: Vector): void {
-    const newSize = this.rectangle.size;
-    const locationDelta = new Vector(
-      (oldRect.size.x - newSize.x) * anchorRate.x,
-      (oldRect.size.y - newSize.y) * anchorRate.y,
-    );
-    this.moveTo(oldRect.location.clone().add(locationDelta));
   }
 
   /**

@@ -73,6 +73,7 @@ function GlobalShortcutInput({
       variant={isRecording ? "outline" : "default"}
       disabled={disabled}
       aria-label="录入全局快捷键"
+      data-pg-recording-shortcut={isRecording ? "" : undefined}
       onClick={() => {
         setIsRecording(true);
         onRecordingChange(true);

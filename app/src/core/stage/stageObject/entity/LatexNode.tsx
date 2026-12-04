@@ -111,15 +111,18 @@ export class LatexNode extends ConnectableEntity {
    * 放大字体（增加 fontScaleLevel）
    */
   public increaseFontSize(anchorRate?: Vector): void {
-    this.fontScaleLevel++;
-    this.updateCollisionBoxByScale(anchorRate);
+    this.resizeByStep(1, anchorRate);
   }
 
   /**
    * 缩小字体（减少 fontScaleLevel）
    */
   public decreaseFontSize(anchorRate?: Vector): void {
-    this.fontScaleLevel--;
+    this.resizeByStep(-1, anchorRate);
+  }
+
+  public override resizeByStep(step: 1 | -1, anchorRate?: Vector): void {
+    this.fontScaleLevel += step;
     this.updateCollisionBoxByScale(anchorRate);
   }
 
@@ -133,17 +136,8 @@ export class LatexNode extends ConnectableEntity {
     const newSize = this.svgOriginalSize.multiply(scale);
     this.collisionBox.shapes[0] = new Rectangle(this.rectangle.location.clone(), newSize);
     if (anchorRate) {
-      this._adjustLocationToKeepAnchor(oldRect, anchorRate);
+      this.keepResizeAnchor(oldRect, anchorRate);
     }
-  }
-
-  private _adjustLocationToKeepAnchor(oldRect: Rectangle, anchorRate: Vector): void {
-    const newSize = this.rectangle.size;
-    const locationDelta = new Vector(
-      (oldRect.size.x - newSize.x) * anchorRate.x,
-      (oldRect.size.y - newSize.y) * anchorRate.y,
-    );
-    this.moveTo(oldRect.location.clone().add(locationDelta));
   }
 
   /**

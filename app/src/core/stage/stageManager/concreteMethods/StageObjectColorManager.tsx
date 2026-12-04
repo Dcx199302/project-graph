@@ -1,5 +1,16 @@
 import { Project, service } from "@/core/Project";
+import { Association } from "@/core/stage/stageObject/abstract/Association";
+import type { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
+import { SyncAssociation } from "@/core/stage/stageObject/association/SyncAssociation";
+import { LatexNode } from "@/core/stage/stageObject/entity/LatexNode";
+import { PenStroke } from "@/core/stage/stageObject/entity/PenStroke";
+import { Section } from "@/core/stage/stageObject/entity/Section";
+import { SvgNode } from "@/core/stage/stageObject/entity/SvgNode";
+import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
+import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
 import { Color } from "@graphif/data-structures";
+
+type ColorableStageObject = TextNode | Section | PenStroke | SvgNode | LatexNode | UrlNode | Association;
 
 /**
  * 管理所有 节点/连线 的颜色
@@ -7,51 +18,83 @@ import { Color } from "@graphif/data-structures";
  */
 @service("stageObjectColorManager")
 export class StageObjectColorManager {
+  private preview?: { color: Color; objects: ColorableStageObject[] };
+
   constructor(private readonly project: Project) {}
 
+  static canSetColor(object: StageObject): object is ColorableStageObject {
+    return (
+      object instanceof TextNode ||
+      object instanceof Section ||
+      object instanceof PenStroke ||
+      object instanceof SvgNode ||
+      object instanceof LatexNode ||
+      object instanceof UrlNode ||
+      (object instanceof Association && !(object instanceof SyncAssociation))
+    );
+  }
+
+  private selectedColorableObjects() {
+    return this.project.stageManager.getSelectedStageObjects().filter(StageObjectColorManager.canSetColor);
+  }
+
   setSelectedStageObjectColor(color: Color, skipHistory = false) {
-    for (const node of this.project.stageManager.getTextNodes()) {
-      if (node.isSelected) {
-        node.color = color;
-        // 向孪生兄弟同步 color
-        this.project.syncAssociationManager.syncFrom(node, "color");
+    for (const object of this.selectedColorableObjects()) {
+      if (object instanceof TextNode) {
+        object.setColor(color);
+        this.project.syncAssociationManager.syncFrom(object, "color");
+      } else if (object instanceof SvgNode) {
+        void object.changeColor(color);
+      } else {
+        object.color = color;
       }
     }
-    for (const node of this.project.stageManager.getSections()) {
-      if (node.isSelected) {
-        node.color = color;
+    if (!skipHistory) this.project.historyManager.recordStep();
+    this.refreshCanvas();
+  }
+
+  previewSelectedStageObjectColor(color: Color) {
+    // SVG 改色会替换附件，只在确认时执行。
+    const objects = this.selectedColorableObjects().filter((object) => !(object instanceof SvgNode));
+    const preview = { color, objects };
+    this.preview = preview;
+    this.refreshCanvas();
+    return () => {
+      if (this.preview !== preview) return;
+      this.preview = undefined;
+      if (!this.project.closing) this.refreshCanvas();
+    };
+  }
+
+  renderWithColorPreview(render: () => void) {
+    const preview = this.preview;
+    if (!preview) {
+      render();
+      return;
+    }
+    // 预览只作用于绘制帧，保存和撤销历史仍读取原色。
+    const previous = preview.objects.map((object) => ({
+      object,
+      color: object.color,
+      showColorInMindMap: object instanceof TextNode ? object.showColorInMindMap : undefined,
+    }));
+    try {
+      for (const { object } of previous) {
+        if (object instanceof TextNode) object.setColor(preview.color);
+        else object.color = preview.color;
+      }
+      render();
+    } finally {
+      for (const { object, color, showColorInMindMap } of previous) {
+        object.color = color;
+        if (object instanceof TextNode) object.showColorInMindMap = showColorInMindMap;
       }
     }
-    for (const entity of this.project.stageManager.getPenStrokes()) {
-      if (entity.isSelected) {
-        entity.color = color;
-      }
-    }
-    for (const entity of this.project.stageManager.getSvgNodes()) {
-      if (entity.isSelected) {
-        entity.changeColor(color);
-      }
-    }
-    for (const node of this.project.stageManager.getLatexNodes()) {
-      if (node.isSelected) {
-        node.color = color;
-      }
-    }
-    for (const entity of this.project.stageManager.getUrlNodes()) {
-      if (entity.isSelected) {
-        entity.color = color;
-      }
-    }
-    for (const edge of this.project.stageManager.getAssociations()) {
-      if (edge.isSelected) {
-        edge.color = color;
-      }
-    }
-    // 特性：统一取消框选
-    // this.project.stageManager.clearSelectAll();  // 不能统一取消全选，因为填充后可能会发现颜色不合适
-    if (!skipHistory) {
-      this.project.historyManager.recordStep();
-    }
+  }
+
+  private refreshCanvas() {
+    this.project.controller.resetCountdownTimer();
+    this.project.loop();
   }
 
   darkenNodeColor() {

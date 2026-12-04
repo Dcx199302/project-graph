@@ -358,13 +358,14 @@ export class ImageNode extends ConnectableEntity implements ResizeAble {
     this.scaleUpdate(scaleDiff);
   }
 
-  /**
-   * 获取缩放控制点矩形
-   * 返回右下角的一个小矩形，用于拖拽缩放
-   */
+  public override resizeByStep(step: 1 | -1, anchorRate?: Vector): void {
+    this.resizeUsingHandle(step, (delta) => this.resizeHandle(delta), anchorRate);
+  }
+
+  /** 获取右下角的缩放拖拽区 */
   getResizeHandleRect(): Rectangle {
     const rect = this.collisionBox.getRectangle();
-    // 创建一个25x25的矩形，位于图片右下角
-    return new Rectangle(new Vector(rect.right - 25, rect.bottom - 25), new Vector(25, 25));
+    const size = Vector.same(Math.min(18 / this.project.camera.currentScale, rect.width / 2, rect.height / 2));
+    return new Rectangle(rect.rightBottom.subtract(size), size);
   }
 }

@@ -44,7 +44,8 @@ export const activeResourceTabAtom = atom(
 
 export type ProjectPanel = "search" | "attachments" | "tags" | "outline" | "references" | "colors" | "background";
 export const projectPanelAtom = atom<{ projectId: string; panel: ProjectPanel; collapsed?: boolean } | null>(null);
-export const aiPanelOpenAtom = atom<boolean | null>(null);
+export type WorkspacePanel = "details" | "ai" | "edit";
+export const workspacePanelAtom = atom<{ page: WorkspacePanel; open: boolean }>({ page: "ai", open: true });
 
 export const isClassroomModeAtom = atom(false);
 // export const isPrivacyModeAtom = atom(false);

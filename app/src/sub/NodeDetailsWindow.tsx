@@ -9,73 +9,108 @@ import { ListKit } from "@/components/editor/plugins/list-kit";
 import { MathKit } from "@/components/editor/plugins/math-kit";
 import { TableKit } from "@/components/editor/plugins/table-kit";
 import { Editor, EditorContainer } from "@/components/ui/editor";
-import { createSubWindow } from "@/core/subWindowOpen";
-import { TabWorkspace } from "@/core/TabWorkspace";
-import { store, tabsAtom } from "@/state";
-import { Vector } from "@graphif/data-structures";
-import { Rectangle } from "@graphif/shapes";
-import i18next from "i18next";
-import { Value } from "platejs";
+import type { Project } from "@/core/Project";
+import type { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
+import { isEqual } from "lodash";
 import { Plate, usePlateEditor } from "platejs/react";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
-const detailTabIds = new Set<string>();
+function getSelection(project: Project) {
+  const entities = project.stageManager.getSelectedEntities();
+  const node = entities.length === 1 ? entities[0] : undefined;
+  return {
+    node,
+    readOnly: !node || !project.copyEngine.canPaste || project.sectionMethods.isObjectBeLockedBySection(node),
+  };
+}
 
-export default function NodeDetailsWindow({
-  tabId,
-  value = [],
-  onChange = () => {},
-}: {
-  tabId: string;
-  value?: Value;
-  onChange?: (value: Value) => void;
-}) {
+export default function NodeDetailsPanel({ project }: { project: Project }) {
+  const { t } = useTranslation("nodeDetailsWindow");
+  const [selection, setSelection] = useState(() => getSelection(project));
+  const { node, readOnly } = selection;
   useEffect(() => {
-    return () => {
-      detailTabIds.delete(tabId);
+    const refresh = () => {
+      const next = getSelection(project);
+      setSelection((current) => (current.node === next.node && current.readOnly === next.readOnly ? current : next));
     };
-  }, [tabId]);
-
-  const editor = usePlateEditor({
-    plugins: [
-      ...FloatingToolbarKit,
-      ...FixedToolbarKit,
-      ...BasicMarksKit,
-      ...BasicBlocksKit,
-      ...FontKit,
-      ...TableKit,
-      ...MathKit,
-      ...CodeBlockKit,
-      ...ListKit,
-      ...LinkKit,
-    ],
-    value,
-  });
+    const timer = setInterval(refresh, 100);
+    project.on("stage-restored", refresh);
+    project.on("stage-commit", refresh);
+    return () => {
+      clearInterval(timer);
+      project.off("stage-restored", refresh);
+      project.off("stage-commit", refresh);
+    };
+  }, [project]);
 
   return (
-    <Plate editor={editor} onChange={({ value }) => onChange(value)}>
+    <div data-pg-node-details className="flex h-full min-h-0 flex-col" onWheel={(event) => event.stopPropagation()}>
+      <h2 className="border-border flex h-11 shrink-0 items-center border-b px-3.5 text-sm font-semibold">
+        {t("title")}
+      </h2>
+      {node ? (
+        <div className="min-h-0 flex-1">
+          <NodeDetailsEditor key={node.uuid} project={project} node={node} readOnly={readOnly} />
+        </div>
+      ) : (
+        <p className="text-muted-foreground px-4 py-5 text-sm">{t("selectNode")}</p>
+      )}
+    </div>
+  );
+}
+
+function NodeDetailsEditor({ project, node, readOnly }: { project: Project; node: Entity; readOnly: boolean }) {
+  const loadedDetails = useRef(node.details);
+  const editor = usePlateEditor(
+    {
+      plugins: [
+        ...FloatingToolbarKit,
+        ...FixedToolbarKit,
+        ...BasicMarksKit,
+        ...BasicBlocksKit,
+        ...FontKit,
+        ...TableKit,
+        ...MathKit,
+        ...CodeBlockKit,
+        ...ListKit,
+        ...LinkKit,
+      ],
+      value: node.details,
+    },
+    [node],
+  );
+
+  useEffect(() => {
+    loadedDetails.current = node.details;
+    const refreshDetails = () => {
+      if (loadedDetails.current === node.details || !project.stage.includes(node)) return;
+      loadedDetails.current = node.details;
+      editor.tf.setValue(node.details);
+    };
+    project.on("stage-commit", refreshDetails);
+    return () => {
+      project.off("stage-commit", refreshDetails);
+    };
+  }, [editor, node, project]);
+
+  return (
+    <Plate
+      editor={editor}
+      readOnly={readOnly}
+      onValueChange={({ value }) => {
+        if (readOnly || isEqual(node.details, value)) return;
+        if (!project.stage.includes(node) || !project.copyEngine.canPaste) return;
+        if (project.sectionMethods.isObjectBeLockedBySection(node)) return;
+        loadedDetails.current = node.details = value;
+        project.syncAssociationManager.syncFrom(node, "details");
+        project.historyManager.recordStep();
+        project.loop();
+      }}
+    >
       <EditorContainer>
         <Editor variant="nodeDetails" />
       </EditorContainer>
     </Plate>
   );
 }
-
-NodeDetailsWindow.open = (value?: Value, onChange?: (value: Value) => void) => {
-  const existing = store.get(tabsAtom).find((tab) => !tab.closing && detailTabIds.has(tab.id));
-  if (existing) {
-    void TabWorkspace.close(existing.id);
-    return;
-  }
-
-  const tab = createSubWindow("NodeDetailsWindow", {
-    title: i18next.t("title", { ns: "nodeDetailsWindow", defaultValue: "详细信息" }),
-    children: (componentTab) => <NodeDetailsWindow tabId={componentTab.id} value={value} onChange={onChange} />,
-    rect: new Rectangle(
-      new Vector(innerWidth * 0.75, innerHeight * 0.1),
-      new Vector(innerWidth * 0.25, innerHeight * 0.9),
-    ),
-    titleBarOverlay: true,
-  });
-  detailTabIds.add(tab.id);
-};

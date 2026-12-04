@@ -1,3 +1,7 @@
+nodeDetailsWindow:
+  title: 詳細資訊
+  selectNode: 請選取一個節點來查看詳細資訊。
+
 findWindow:
   useRegex: 使用正規表示式
   invalidRegex: 正規表示式無效
@@ -12,6 +16,9 @@ canvasTabs:
   open: 開啟檔案
   search: 搜尋
   ai: AI 助手
+  editCanvas: 畫布編輯
+  expandRightPanel: 展開右側欄
+  collapseRightPanel: 收起右側欄
   settings: 設定
 projectSidebar:
   label: 畫布工具面板
@@ -1952,6 +1959,9 @@ keyBinds:
   generateNodeTreeByMarkdown:
     title: 貼上為 Markdown 標題樹
     description: 依照剪貼簿的 Markdown 標題階層建立節點樹
+  generateNodeTreeByText:
+    title: 貼上為縮排文字樹
+    description: 依照剪貼簿文字的縮排建立節點樹
   openAttachmentsWindow:
     title: 打開附件管理器
     description: 打開附件管理器窗口
@@ -2045,6 +2055,9 @@ keyBinds:
     description: |
       將當前選中的連線的線型設置為實線
       預設快捷鍵說明：Shift+T, E, S。T=Type（線型），E=Edge（連線），S=Solid（實線）
+  setSelectedEdgesToDouble:
+    title: 將選取的連線設為雙線
+    description: 以雙線顯示每一條選取的連線
   setSelectedEdgesArrowDefault:
     title: 設置箭頭為預設樣式
     description: 將選中連線的箭頭設置為預設的燕尾箭頭

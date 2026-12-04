@@ -4,6 +4,7 @@ import type { Project } from "@/core/Project";
 import { SectionRenderer } from "@/core/render/canvas2d/entityRenderer/section/SectionRenderer";
 import { InputElement } from "@/core/render/domElement/inputElement";
 import type { Section } from "@/core/stage/stageObject/entity/Section";
+import { activeTabAtom, store, workspacePanelAtom } from "@/state";
 import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { expect, it, vi } from "vitest";
@@ -112,6 +113,33 @@ it.each([new Vector(9900, 5900), new Vector(3000, 2800)])(
     expect(recordStep).toHaveBeenCalledOnce();
   },
 );
+
+it("opens details in the workspace sidebar for the clicked node", () => {
+  const first = { isSelected: true };
+  const clicked = { isSelected: false };
+  const stage = [first, clicked];
+  const project = {
+    stage,
+    stageManager: {
+      getSelectedEntities: () => stage.filter((node) => node.isSelected),
+      clearSelectAll: () => {
+        first.isSelected = clicked.isSelected = false;
+      },
+    },
+    loop: vi.fn(),
+  } as unknown as Project;
+  const oldActive = store.get(activeTabAtom);
+  const oldPanel = store.get(workspacePanelAtom);
+  store.set(activeTabAtom, project);
+  try {
+    new ControllerUtils(project).editNodeDetails(clicked as Section);
+    expect(project.stageManager.getSelectedEntities()).toEqual([clicked]);
+    expect(store.get(workspacePanelAtom)).toEqual({ page: "details", open: true });
+  } finally {
+    store.set(activeTabAtom, oldActive);
+    store.set(workspacePanelAtom, oldPanel);
+  }
+});
 
 it("anchors the editor to the inset title and retains an unchanged multiline title", async () => {
   const title = "原来的分组名\n第二行";

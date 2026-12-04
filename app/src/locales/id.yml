@@ -1,3 +1,7 @@
+nodeDetailsWindow:
+  title: Detail
+  selectNode: Pilih satu simpul untuk melihat detailnya.
+
 findWindow:
   useRegex: Gunakan ekspresi reguler
   invalidRegex: Ekspresi reguler tidak valid
@@ -12,6 +16,9 @@ canvasTabs:
   open: Buka berkas
   search: Cari
   ai: Asisten AI
+  editCanvas: Edit kanvas
+  expandRightPanel: Buka bilah sisi kanan
+  collapseRightPanel: Ciutkan bilah sisi kanan
   settings: Pengaturan
 projectSidebar:
   label: Alat kanvas
@@ -2011,6 +2018,9 @@ keyBinds:
   generateNodeTreeByMarkdown:
     title: Tempel sebagai Pohon Judul Markdown
     description: Buat pohon simpul dari hierarki judul Markdown di papan klip
+  generateNodeTreeByText:
+    title: Tempel sebagai Pohon Teks Berindentasi
+    description: Buat pohon simpul dari indentasi teks di papan klip
   openAttachmentsWindow:
     title: Open Attachments Manager
     description: Open the attachments manager window
@@ -2107,6 +2117,9 @@ keyBinds:
     description: |
       Mengatur tipe garis yang dipilih menjadi solid
       Catatan tombol pintas default: Shift+T, E, S. T=Type (tipe garis), E=Edge (garis), S=Solid (garis penuh)
+  setSelectedEdgesToDouble:
+    title: Ubah koneksi terpilih menjadi garis ganda
+    description: Tampilkan setiap koneksi terpilih sebagai garis ganda
   setSelectedEdgesArrowDefault:
     title: Atur Panah ke Gaya Default
     description: Mengatur panah garis yang dipilih ke gaya ekor walet default

@@ -47,7 +47,7 @@ import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { TabWorkspace } from "@/core/TabWorkspace";
-import { aiPanelOpenAtom, store } from "@/state";
+import { store, workspacePanelAtom } from "@/state";
 import { cn } from "@/utils/cn";
 import { AIRequestTraceView } from "@/sub/AIRequestTraceView";
 import { useChat } from "@ai-sdk/react";
@@ -84,7 +84,7 @@ const pendingDraftAtom = atom<{ projectId: string; value: string } | null>(null)
 export function setAIWindowInitialText(project: Project, text: string, prompt?: string) {
   TabWorkspace.focus(project.id);
   store.set(pendingDraftAtom, { projectId: project.id, value: prompt ? `${prompt}\n\n---\n\n${text}` : text });
-  store.set(aiPanelOpenAtom, true);
+  store.set(workspacePanelAtom, { page: "ai", open: true });
 }
 
 function getContrastTextColor(bg: Color): string {

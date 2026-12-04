@@ -40,7 +40,6 @@ const WINDOW_LABELS: Record<SubWindowId, string> = {
   KeyboardRecentFilesWindow: "键盘最近文件",
   LatexEditWindow: "LaTeX 编辑",
   NewExportPngWindow: "新导出 PNG",
-  NodeDetailsWindow: "节点详情",
   OnboardingWindow: "引导",
   RecentFilesWindow: "最近打开的文件",
   SectionReferencePanel: "框引用面板",

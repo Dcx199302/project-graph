@@ -3,6 +3,7 @@ windowControls:
 
 nodeDetailsWindow:
   title: Details
+  selectNode: Select one node to view its details.
 
 findWindow:
   useRegex: Use regular expression
@@ -18,6 +19,9 @@ canvasTabs:
   open: Open file
   search: Search
   ai: AI assistant
+  editCanvas: Canvas editing
+  expandRightPanel: Expand right sidebar
+  collapseRightPanel: Collapse right sidebar
   settings: Settings
 projectSidebar:
   label: Canvas tools
@@ -1807,6 +1811,9 @@ keyBinds:
     description: |
       Set the line type of selected edges to solid
       Default shortcut note: Shift+T, E, S. T=Type (line type), E=Edge, S=Solid
+  setSelectedEdgesToDouble:
+    title: Set selected connections to double lines
+    description: Draw each selected connection as a double line
   setSelectedEdgesArrowDefault:
     title: Set Arrow to Default Style
     description: Set the arrow of selected edges to the default swallow-tail style
@@ -2060,6 +2067,9 @@ keyBinds:
   generateNodeTreeByMarkdown:
     title: Paste as Markdown Heading Tree
     description: Create a node tree from the headings in clipboard Markdown
+  generateNodeTreeByText:
+    title: Paste as Indented Text Tree
+    description: Create a node tree from the indentation in clipboard text
   openAttachmentsWindow:
     title: Open Attachments Manager
     description: View, add, and manage attachments in the project

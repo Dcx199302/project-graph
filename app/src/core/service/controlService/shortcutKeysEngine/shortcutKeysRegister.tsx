@@ -21,11 +21,11 @@ import { TabWorkspace } from "@/core/TabWorkspace";
 import { TestTab } from "@/core/TestTab";
 import {
   activeTabAtom,
-  aiPanelOpenAtom,
   commandPaletteVisibleAtom,
   isWindowMaxsizedAtom,
   store,
   tabsAtom,
+  workspacePanelAtom,
 } from "@/state";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { Image as TauriImage } from "@tauri-apps/api/image";
@@ -4067,7 +4067,7 @@ export const allKeyBinds: KeyBindItem[] = [
     defaultKey: "",
     icon: ExternalLink,
     when: whenHasProject,
-    onPress: () => store.set(aiPanelOpenAtom, true),
+    onPress: () => store.set(workspacePanelAtom, { page: "ai", open: true }),
   },
   {
     id: "openAITools",
@@ -4507,11 +4507,8 @@ export const allKeyBinds: KeyBindItem[] = [
     id: "devNodeDetails",
     defaultKey: "",
     icon: LayoutPanelTop,
-    when: whenAlways,
-    onPress: async () => {
-      const { default: NodeDetailsWindow } = await import("@/sub/NodeDetailsWindow");
-      NodeDetailsWindow.open();
-    },
+    when: whenHasProject,
+    onPress: () => store.set(workspacePanelAtom, { page: "details", open: true }),
   },
   {
     id: "devCreateTestTab",

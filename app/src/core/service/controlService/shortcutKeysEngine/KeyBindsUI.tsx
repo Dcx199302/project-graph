@@ -616,13 +616,13 @@ export namespace KeyBindsUI {
 
   /**
    * 检查是否应该处理键盘事件
-   * 使用设置弹窗、AI 面板或文本输入时，暂停处理工作区快捷键
+   * 使用设置弹窗、AI 面板、节点详情或文本输入时，暂停处理工作区快捷键
    */
   export function shouldProcessKeyboardEvent() {
     const focused = document.activeElement;
     return !(
       document.querySelector(':is([data-pg-settings-dialog], [data-pg-ai-dialog])[data-state="open"]') ||
-      focused?.closest("[data-pg-ai-panel]") ||
+      focused?.closest("[data-pg-ai-panel], [data-pg-node-details]") ||
       focused?.tagName === "INPUT" ||
       focused?.tagName === "TEXTAREA" ||
       (focused instanceof HTMLElement && focused.isContentEditable) ||

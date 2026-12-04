@@ -21,6 +21,7 @@ import type { Color } from "@graphif/data-structures";
 import { colorInvert, mixColors, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { toast } from "sonner";
+import { activeTabAtom, store, workspacePanelAtom } from "@/state";
 import {
   autoChangeTextNodeToLatexNode,
   autoChangeTextNodeToReferenceBlock,
@@ -305,7 +306,7 @@ export class ControllerUtils {
    * 通过快捷键的方式来打开Entity的详细信息编辑
    */
   editNodeDetailsByKeyboard() {
-    const nodes = this.project.stageManager.getEntities().filter((node) => node.isSelected);
+    const nodes = this.project.stageManager.getSelectedEntities();
     if (nodes.length === 0) {
       toast.error("请先选择一个节点，才能编辑详细信息");
       return;
@@ -313,16 +314,16 @@ export class ControllerUtils {
     this.editNodeDetails(nodes[0]);
   }
 
-  async editNodeDetails(clickedNode: Entity) {
-    // this.project.controller.isCameraLocked = true;
-    // 编辑节点详细信息的视野移动锁定解除，——用户：快深频
-    const { default: NodeDetailsWindow } = await import("@/sub/NodeDetailsWindow");
-    if (!this.project.stage.includes(clickedNode)) return;
-    NodeDetailsWindow.open(clickedNode.details, (value) => {
-      clickedNode.details = value;
-      // 向孪生兄弟同步 details
-      this.project.syncAssociationManager.syncFrom(clickedNode, "details");
-    });
+  editNodeDetails(clickedNode: Entity) {
+    if (this.project.closing || !this.project.stage.includes(clickedNode)) return;
+    const selected = this.project.stageManager.getSelectedEntities();
+    if (selected.length !== 1 || selected[0] !== clickedNode) {
+      this.project.stageManager.clearSelectAll();
+      clickedNode.isSelected = true;
+      this.project.loop();
+    }
+    if (store.get(activeTabAtom) !== this.project) TabWorkspace.focus(this.project.id);
+    store.set(workspacePanelAtom, { page: "details", open: true });
   }
 
   async addTextNodeByLocation(location: Vector, selectCurrent: boolean = false, autoEdit: boolean = false) {

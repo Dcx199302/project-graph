@@ -5,9 +5,9 @@ import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/Key
 import { allKeyBinds } from "@/core/service/controlService/shortcutKeysEngine/shortcutKeysRegister";
 import { Settings } from "@/core/service/Settings";
 import { TabWorkspace } from "@/core/TabWorkspace";
-import { activeTabAtom, isClassroomModeAtom, store } from "@/state";
+import { activeTabAtom, isClassroomModeAtom, store, workspacePanelAtom } from "@/state";
 import { Color } from "@graphif/data-structures";
-import { Provider } from "jotai";
+import { createStore, Provider, useAtomValue } from "jotai";
 import {
   AlignStartHorizontal,
   Brush,
@@ -32,12 +32,15 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-import ToolbarContent from "./toolbar-content";
+import ToolbarContent, { CanvasEditPanel } from "./toolbar-content";
+import { WorkspacePanelControls, WorkspaceSidePanel } from "./workspace-panel";
 
 vi.mock("@/core/Project", () => ({ Project: class {} }));
 vi.mock("@/core/Tab", () => ({ isResourceTab: () => false }));
 vi.mock("@/core/TabWorkspace", () => ({ TabWorkspace: { focus: vi.fn() } }));
 vi.mock("@/core/service/controlService/shortcutKeysEngine/shortcutKeysRegister", () => ({ allKeyBinds: [] }));
+vi.mock("@/sub/AIWindow", () => ({ default: () => <textarea aria-label="AI draft" /> }));
+vi.mock("@/sub/NodeDetailsWindow", () => ({ default: () => <div>Node details content</div> }));
 const keyBindStore = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), save: vi.fn() }));
 const platform = vi.hoisted(() => ({ isMac: false }));
 vi.mock("@/utils/store", () => ({ createStore: async () => keyBindStore }));
@@ -92,8 +95,6 @@ vi.mock("@/core/service/Settings", async () => {
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let selected: number;
-let width: number;
-let measure: () => void;
 let project: Project;
 const align = vi.fn();
 const create = vi.fn();
@@ -154,17 +155,12 @@ beforeEach(async () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      constructor(update: () => void) {
-        measure ??= update;
-      }
       observe() {}
       unobserve() {}
       disconnect() {}
     },
   );
   selected = 0;
-  width = 900;
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
   Settings.mouseLeftMode = "selectAndMove";
   Settings.viewerMode = false;
   Settings.autoFillPenStrokeColor = [0, 0, 0, 0];
@@ -269,7 +265,6 @@ afterEach(async () => {
   keyBindStore.get.mockReset();
   await act(async () => root.unmount());
   container.remove();
-  measure = undefined!;
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -281,18 +276,73 @@ function button(label: string) {
 }
 
 function panel(label: string) {
-  return container.querySelector<HTMLDivElement>(`[role="dialog"][aria-label="${label}"]`);
+  return container.querySelector<HTMLDivElement>(
+    `[role="dialog"][aria-label="${label}"], [data-canvas-edit-section="${label}"][data-state="open"]`,
+  );
 }
 
-async function render() {
+async function render(editor = false) {
   await act(async () =>
     root.render(
       <Provider store={store}>
         <ToolbarContent project={project} />
+        {editor && <CanvasEditPanel project={project} />}
       </Provider>,
     ),
   );
 }
+
+it("opens the AI page by default and keeps its draft when switching or collapsing the side panel", async () => {
+  const workspaceStore = createStore();
+  const projects = { ai: project, edit: project, details: project };
+  function Workspace() {
+    const panel = useAtomValue(workspacePanelAtom);
+    return (
+      <>
+        <WorkspacePanelControls projects={projects}>{null}</WorkspacePanelControls>
+        <WorkspaceSidePanel projects={projects} page={panel.page} visible={panel.open} />
+      </>
+    );
+  }
+  await act(async () =>
+    root.render(
+      <Provider store={workspaceStore}>
+        <Workspace />
+      </Provider>,
+    ),
+  );
+  const sidebar = container.querySelector<HTMLElement>("#workspace-right-panel")!;
+  const ai = button("ai");
+  const edit = button("editCanvas");
+  const draft = container.querySelector<HTMLTextAreaElement>('[aria-label="AI draft"]')!;
+  expect(sidebar.hidden).toBe(false);
+  expect(ai.getAttribute("aria-pressed")).toBe("true");
+  expect(edit.getAttribute("aria-pressed")).toBe("false");
+  draft.value = "Unsent draft";
+
+  await act(async () => edit.click());
+  expect(ai.getAttribute("aria-pressed")).toBe("false");
+  expect(edit.getAttribute("aria-pressed")).toBe("true");
+  expect(draft.closest<HTMLElement>("[data-pg-ai-panel]")?.hidden).toBe(true);
+  for (const section of ["create", "align", "layout", "connect", "more"]) expect(button(section)).not.toBeNull();
+
+  await act(async () => button("collapseRightPanel").click());
+  expect(sidebar.hidden).toBe(true);
+  await act(async () => button("expandRightPanel").click());
+  expect(sidebar.hidden).toBe(false);
+  expect(edit.getAttribute("aria-pressed")).toBe("true");
+
+  const details = button("nodeDetailsWindow:title");
+  await act(async () => details.click());
+  expect(details.getAttribute("aria-pressed")).toBe("true");
+  expect(edit.getAttribute("aria-pressed")).toBe("false");
+  expect(sidebar.textContent).toContain("Node details content");
+
+  await act(async () => ai.click());
+  expect(ai.getAttribute("aria-pressed")).toBe("true");
+  expect(draft.closest<HTMLElement>("[data-pg-ai-panel]")?.hidden).toBe(false);
+  expect(draft.value).toBe("Unsent draft");
+});
 
 it("reflects mode changes, applies a saved pen color and preserves selection when switching back", async () => {
   selected = 2;
@@ -430,7 +480,7 @@ it("toggles drawing once per P press and preserves longer shortcuts beginning wi
   }
 });
 
-it("puts Weighted Layout after Group and moves the Organize actions into More", async () => {
+it("puts Weighted Layout in the right panel and keeps Group on the toolbar", async () => {
   const saved = {
     [packBinding.id]: { key: "h", isEnabled: true },
     [twinBinding.id]: { key: "S-y", isEnabled: true },
@@ -442,18 +492,19 @@ it("puts Weighted Layout after Group and moves the Organize actions into More", 
   expect(keyBindStore.set).toHaveBeenCalledWith(packBinding.id, { key: "g", isEnabled: true });
   expect(keyBindStore.set).toHaveBeenCalledWith(dragBinding.id, { key: "h", isEnabled: true });
   expect(keyBindStore.set).toHaveBeenCalledWith("toolbarDragShortcutMigrated", true);
-  await render();
+  await render(true);
   expect(button("drag").querySelector("kbd")?.textContent).toBe("h");
 
   const packButton = button("keyBinds:packEntityToSection.title");
   const weightedLayoutButton = button("actions.weightedTreeLayout");
   const toolbar = container.querySelector('[role="toolbar"]')!;
-  expect([...toolbar.querySelectorAll("button")].slice(2, 6)).toEqual([
+  expect([...toolbar.querySelectorAll("button")].slice(2, 5)).toEqual([
     button("draw"),
     button("keyBinds:jumpToSelectedEntities.title"),
     packButton,
-    weightedLayoutButton,
   ]);
+  expect(toolbar.contains(weightedLayoutButton)).toBe(false);
+  expect(panel("layout")?.contains(weightedLayoutButton)).toBe(true);
   await act(async () => weightedLayoutButton.click());
   expect(project.layoutManager.layoutSelectedWeightedTree).toHaveBeenCalledOnce();
   expect(packButton.querySelector("kbd")?.textContent).toBe("g");
@@ -461,6 +512,15 @@ it("puts Weighted Layout after Group and moves the Organize actions into More", 
   expect(button("organize")).toBeNull();
   await act(async () => button("more").click());
   const more = panel("more")!;
+  for (const id of [
+    "openOutlineWindow",
+    "clickTagPanelButton",
+    "openReferencesWindow",
+    "openAttachmentsWindow",
+    "openBackgroundManagerWindow",
+  ]) {
+    expect(button(`keyBinds:${id}.title`)).toBeNull();
+  }
   for (const id of [
     "textNodeToSection",
     "unpackEntityFromSection",
@@ -492,7 +552,7 @@ it("puts Weighted Layout after Group and moves the Organize actions into More", 
 });
 
 it("reserves a description row in More and updates it as the mouse moves between actions", async () => {
-  await render();
+  await render(true);
   await act(async () => button("more").click());
   const findDescription = (popup: string) => panel(popup)?.querySelector('[data-slot="toolbar-action-description"]');
   const description = findDescription("more")!;
@@ -515,7 +575,6 @@ it("reserves a description row in More and updates it as the mouse moves between
   await act(async () => pointer(lock.parentElement!, "pointerout", description));
   expect(description.textContent).toBe("");
 
-  await act(async () => button("align").click());
   await act(async () => pointer(button("keyBinds:alignTop.title").parentElement!, "pointerover"));
   expect(findDescription("align")).toBeNull();
 });
@@ -534,7 +593,7 @@ it("shows named feature buttons in More and runs them through the toolbar shortc
     () => selected > 0,
   );
 
-  await render();
+  await render(true);
   expect(button("命令面板")).toBeNull();
   await act(async () => button("more").click());
 
@@ -552,37 +611,36 @@ it("shows named feature buttons in More and runs them through the toolbar shortc
   expect(splitButton.disabled).toBe(false);
   await act(async () => splitButton.click());
   expect(splitNodes).toHaveBeenCalledExactlyOnceWith(project, "toolbar");
-  expect(panel("more")).toBeNull();
+  expect(panel("more")).not.toBeNull();
 
-  await act(async () => button("more").click());
   await act(async () => button("命令面板").click());
   expect(TabWorkspace.focus).toHaveBeenLastCalledWith(project.id);
   expect(openCommands).toHaveBeenCalledExactlyOnceWith(project, "toolbar");
 });
 
-it.each(["en", "id", "zh_CN", "zh_TW", "zh_TWC"])("loads More action labels and descriptions from %s", (language) => {
-  const { keyBinds } = parse(readFileSync(resolve(import.meta.dirname, `../locales/${language}.yml`), "utf8"));
-  for (const id of [
-    "toggleCommandPalette",
-    "generateNodeTreeByMarkdown",
-    "generateNodeMermaidByText",
-    "generateNodeGraphByText",
-    "splitTextNodes",
-    "mergeTextNodes",
-    "dagGraphAdjust",
-    "openOutlineWindow",
-    "clickTagPanelButton",
-    "openLogicNodePanel",
-    "openReferencesWindow",
-    "openAttachmentsWindow",
-    "openBackgroundManagerWindow",
-  ]) {
-    expect(keyBinds[id], `keyBinds:${id}`).toMatchObject({
-      title: expect.stringMatching(/\S/),
-      description: expect.stringMatching(/\S/),
-    });
-  }
-});
+it.each(["en", "id", "zh_CN", "zh_TW", "zh_TWC"])(
+  "loads canvas editing labels and descriptions from %s",
+  (language) => {
+    const { keyBinds } = parse(readFileSync(resolve(import.meta.dirname, `../locales/${language}.yml`), "utf8"));
+    for (const id of [
+      "toggleCommandPalette",
+      "generateNodeTreeByText",
+      "generateNodeTreeByMarkdown",
+      "generateNodeMermaidByText",
+      "generateNodeGraphByText",
+      "splitTextNodes",
+      "mergeTextNodes",
+      "dagGraphAdjust",
+      "openLogicNodePanel",
+      "setSelectedEdgesToDouble",
+    ]) {
+      expect(keyBinds[id], `keyBinds:${id}`).toMatchObject({
+        title: expect.stringMatching(/\S/),
+        description: expect.stringMatching(/\S/),
+      });
+    }
+  },
+);
 
 it("toggles Jump To after the brush with a click or J and preserves the longer J shortcut", async () => {
   await render();
@@ -643,31 +701,9 @@ it("preserves key sequences that start with or pass through G", async () => {
   }
 });
 
-it("keeps a hover panel open while crossing to it and closes it after leaving", async () => {
-  await render();
-  const trigger = button("layout");
-  await act(async () =>
-    trigger.dispatchEvent(new PointerEvent("pointerover", { pointerType: "mouse", bubbles: true })),
-  );
-  const popup = panel("layout")!;
-  expect(trigger.getAttribute("aria-expanded")).toBe("true");
-  await act(async () => {
-    trigger.dispatchEvent(new PointerEvent("pointerout", { pointerType: "mouse", bubbles: true }));
-    vi.advanceTimersByTime(100);
-    popup.dispatchEvent(new PointerEvent("pointerover", { pointerType: "mouse", bubbles: true }));
-    vi.advanceTimersByTime(100);
-  });
-  expect(trigger.getAttribute("aria-expanded")).toBe("true");
-  await act(async () => {
-    popup.dispatchEvent(new PointerEvent("pointerout", { pointerType: "mouse", bubbles: true }));
-    vi.advanceTimersByTime(200);
-  });
-  expect(trigger.getAttribute("aria-expanded")).toBe("false");
-});
-
 it("shows a neutral icon label above its trigger only after a sustained hover", async () => {
   await render();
-  const trigger = button("layout");
+  const trigger = button("drag");
   const tooltip = () => container.querySelector('[data-slot="tooltip-content"]');
   const moveOverIcon = () => {
     trigger.dispatchEvent(new PointerEvent("pointerover", { pointerType: "mouse", bubbles: true }));
@@ -680,7 +716,6 @@ it("shows a neutral icon label above its trigger only after a sustained hover", 
     moveOverIcon();
     vi.advanceTimersByTime(799);
   });
-  expect(panel("layout")).not.toBeNull();
   expect(tooltip()).toBeNull();
   await act(async () => {
     leaveIcon();
@@ -696,14 +731,13 @@ it("shows a neutral icon label above its trigger only after a sustained hover", 
   expect(tooltip()?.classList.contains("bg-neutral-800")).toBe(true);
   expect(tooltip()?.classList.contains("bg-primary/75")).toBe(false);
   expect(tooltip()?.hasAttribute("data-follow-cursor")).toBe(false);
-  expect(tooltip()?.textContent).toContain("layout");
+  expect(tooltip()?.textContent).toContain("drag");
   await act(async () => leaveIcon());
   expect(tooltip()).toBeNull();
 });
 
-it("updates a pinned panel from single to multiple selection and validates again before running", async () => {
-  await render();
-  await act(async () => button("align").click());
+it("updates the editor from single to multiple selection and validates again before running", async () => {
+  await render(true);
   const alignTop = button("keyBinds:alignTop.title");
   expect(alignTop.disabled).toBe(true);
   await act(async () => alignTop.click());
@@ -724,15 +758,13 @@ it("updates a pinned panel from single to multiple selection and validates again
   });
   expect(align).not.toHaveBeenCalled();
   selected = 2;
-  await act(async () => button("align").click());
   await act(async () => button("keyBinds:alignTop.title").click());
   expect(align).toHaveBeenCalledWith(project, "toolbar");
-  expect(button("align").getAttribute("aria-expanded")).toBe("false");
+  expect(button("align").getAttribute("aria-expanded")).toBe("true");
 });
 
 it("keeps a disabled action's tooltip to one line with its name and shortcut", async () => {
-  await render();
-  await act(async () => button("align").click());
+  await render(true);
   const alignTop = button("keyBinds:alignTop.title");
   expect(alignTop.disabled).toBe(true);
   await act(async () => {
@@ -740,14 +772,14 @@ it("keeps a disabled action's tooltip to one line with its name and shortcut", a
     vi.advanceTimersByTime(800);
   });
 
-  const tooltip = container.querySelector('[data-slot="tooltip-content"]');
+  const tooltip = document.querySelector('[data-slot="tooltip-content"]');
   expect(tooltip?.classList.contains("whitespace-nowrap")).toBe(true);
   expect(tooltip?.firstChild?.textContent).toBe("上对齐");
   expect(tooltip?.querySelector("kbd")?.textContent).toBe("8, 8");
   expect(tooltip?.textContent).not.toContain("disabled.");
 });
 
-it("shows alignment and arrangement actions in one row with a vertical separator", async () => {
+it("groups alignment and arrangement in the editor away from the canvas toolbar", async () => {
   allKeyBinds.push({
     id: "alignTop",
     defaultKey: "8 8",
@@ -756,17 +788,12 @@ it("shows alignment and arrangement actions in one row with a vertical separator
     onPress: align,
   });
   KeyBindsUI.unregisterOneUIKeyBind("alignTop");
-  await render();
+  await render(true);
   const trigger = button("align");
   expect(trigger.querySelector(".lucide-align-horizontal-justify-center")).not.toBeNull();
-  await act(async () => trigger.click());
+  expect(container.querySelector('[role="toolbar"] [aria-label="align"]')).toBeNull();
   expect(button("keyBinds:alignTop.title").querySelector("svg.lucide-align-start-horizontal")).not.toBeNull();
-  const separator = panel("align")!.querySelector('[data-slot="separator"][data-orientation="vertical"]')!;
-  expect(separator.previousElementSibling?.contains(button("keyBinds:alignCenterVertical.title"))).toBe(true);
-  expect(separator.nextElementSibling?.contains(button("keyBinds:arrangeSelectedVertical.title"))).toBe(true);
-  expect(
-    [...separator.parentElement!.querySelectorAll("button")].map((action) => action.getAttribute("aria-label")),
-  ).toEqual(
+  expect([...panel("align")!.querySelectorAll("button")].map((action) => action.getAttribute("aria-label"))).toEqual(
     [
       "alignTop",
       "alignBottom",
@@ -776,22 +803,31 @@ it("shows alignment and arrangement actions in one row with a vertical separator
       "alignCenterVertical",
       "arrangeSelectedVertical",
       "arrangeSelectedHorizontal",
+      "alignHorizontalSpaceBetween",
+      "alignVerticalSpaceBetween",
     ].map((id) => `keyBinds:${id}.title`),
   );
-  await act(async () => button("layout").click());
+  await act(async () => trigger.click());
   expect(panel("align")).toBeNull();
   expect(button("keyBinds:alignTop.title")).toBeNull();
   expect(button("keyBinds:layoutToSquare.title")).not.toBeNull();
 });
 
-it("shows the creation modifier and only the four directional actions", async () => {
-  await render();
+it("groups directional creation, tree growth and structure paste in a collapsible section", async () => {
+  await render(true);
   const trigger = button("create");
-  expect(trigger.querySelector("kbd")?.textContent).toBe("Ctrl");
+  const section = panel("create")!;
+  for (const id of [
+    ...["Top", "Right", "Left", "Down"].map((direction) => `createTextNodeFromSelected${direction}`),
+    "createTextNodeFromCameraLocation",
+    "generateNodeTreeWithDeepMode",
+    "generateNodeTreeWithBroadMode",
+    "generateNodeTreeByText",
+  ]) {
+    expect(section.contains(button(`keyBinds:${id}.title`))).toBe(true);
+  }
   await act(async () => trigger.click());
-  expect([...panel("create")!.querySelectorAll("button")].map((action) => action.getAttribute("aria-label"))).toEqual(
-    ["Top", "Right", "Left", "Down"].map((direction) => `keyBinds:createTextNodeFromSelected${direction}.title`),
-  );
+  expect(panel("create")).toBeNull();
 });
 
 it("previews alignment while Option is held and runs the eight numbered actions in order", async () => {
@@ -824,8 +860,9 @@ it("previews alignment while Option is held and runs the eight numbered actions 
   const press = (type: "keydown" | "keyup", init: KeyboardEventInit) =>
     act(async () => window.dispatchEvent(new KeyboardEvent(type, { cancelable: true, ...init })));
 
-  expect(button("align").querySelector("kbd")?.textContent).toBe("Alt");
+  expect(button("align")).toBeNull();
   await press("keydown", { key: "Alt", altKey: true });
+  expect(button("align").querySelector("kbd")?.textContent).toBe("Alt");
   const actions = [...panel("align")!.querySelectorAll("button")];
   expect(actions.map((action) => action.querySelector("kbd")?.textContent)).toEqual(ids.map((_, i) => String(i + 1)));
   await press("keydown", { key: "¡", code: "Digit1", altKey: true });
@@ -851,25 +888,40 @@ it("previews alignment while Option is held and runs the eight numbered actions 
   expect(performed).toHaveBeenCalledTimes(8);
   input.blur();
 
-  await act(async () => {
-    width = 210;
-    measure();
-    vi.advanceTimersByTime(20);
-  });
   await press("keydown", { key: "Alt", altKey: true });
-  expect(panel("more")!.querySelectorAll("button")).toHaveLength(8);
+  expect(panel("align")!.querySelectorAll("button")).toHaveLength(8);
   await act(async () => window.dispatchEvent(new Event("blur")));
-  expect(panel("more")).toBeNull();
+  expect(panel("align")).toBeNull();
 });
 
-it("shows the waypoints and opposing arrows in the connection menu", async () => {
-  await render();
+it("shows the waypoints and opposing arrows in the connection section", async () => {
+  await render(true);
   const trigger = button("connect");
   expect(trigger.querySelector("svg.lucide-waypoints")).not.toBeNull();
-  await act(async () => trigger.click());
   expect(
     button("keyBinds:connectAllSelectedEntities.title").querySelector("svg.lucide-arrow-right-left"),
   ).not.toBeNull();
+});
+
+it("refreshes line actions when the edge type changes without changing the selection count", async () => {
+  const reverse = vi.fn();
+  let hasLine = false;
+  KeyBindsUI.registerOneUIKeyBind("reverseEdges", "", true, reverse, undefined, undefined, () => hasLine);
+  try {
+    await render(true);
+    const action = button("keyBinds:reverseEdges.title");
+    expect(panel("connect")?.contains(action)).toBe(true);
+    expect(action.disabled).toBe(true);
+    await act(async () => {
+      hasLine = true;
+      vi.advanceTimersByTime(100);
+    });
+    expect(action.disabled).toBe(false);
+    await act(async () => action.click());
+    expect(reverse).toHaveBeenCalledExactlyOnceWith(project, "toolbar");
+  } finally {
+    await act(async () => KeyBindsUI.unregisterOneUIKeyBind("reverseEdges"));
+  }
 });
 
 it("uses Ctrl and the numbered keys for the layout menu in its displayed order", async () => {
@@ -898,8 +950,9 @@ it("uses Ctrl and the numbered keys for the layout menu in its displayed order",
   const ctrl = (type: "keydown" | "keyup", key: string, ctrlKey: boolean) =>
     act(async () => window.dispatchEvent(new KeyboardEvent(type, { key, ctrlKey, cancelable: true })));
   await render();
-  expect(button("layout").querySelector("kbd")?.textContent).toBe("Ctrl");
+  expect(button("layout")).toBeNull();
   await ctrl("keydown", "Control", true);
+  expect(button("layout").querySelector("kbd")?.textContent).toBe("Ctrl");
   const horizontal = button("keyBinds:layoutToSquare.title");
   const vertical = button("keyBinds:layoutToSquareVertical.title");
   const rectangle = button("keyBinds:rectangleLayout.title");
@@ -935,13 +988,10 @@ it("uses Ctrl and the numbered keys for the layout menu in its displayed order",
   }
 });
 
-it("keeps tidy tree layout under More", async () => {
+it("groups tidy tree layout with the other layout tools", async () => {
   selected = 2;
-  await render();
-  await act(async () => button("layout").click());
-  expect(button("keyBinds:tidyTreeLayout.title")).toBeNull();
-  await act(async () => button("more").click());
-  const tree = panel("more")!.querySelector<HTMLButtonElement>('button[aria-label="keyBinds:tidyTreeLayout.title"]')!;
+  await render(true);
+  const tree = panel("layout")!.querySelector<HTMLButtonElement>('button[aria-label="keyBinds:tidyTreeLayout.title"]')!;
   expect(tree.querySelector("svg.lucide-list-tree")).not.toBeNull();
   await act(async () => tree.click());
   expect(tidyTree).toHaveBeenCalledExactlyOnceWith(project, "toolbar");
@@ -953,18 +1003,17 @@ it.each([
   ["organizationChart", "network"],
   ["logicChartRight", "list-tree"],
   ["logicChartLeft", "list-tree"],
-] as const)("toggles %s from the Layout menu", async (layout, icon) => {
-  await render();
-  await act(async () => button("layout").click());
+] as const)("toggles %s from the Layout section", async (layout, icon) => {
+  await render(true);
   const label = `canvasToolbar:actions.${layout}Layout`;
   const action = [...panel("layout")!.querySelectorAll("button")].find((action) => action.textContent === label)!;
   expect(action.querySelector(`svg.lucide-${icon}`)).not.toBeNull();
   expect(action.getAttribute("aria-pressed")).toBe("false");
   await act(async () => action.click());
   expect(project.layoutManager.layoutSelectedDiagram).toHaveBeenCalledExactlyOnceWith(layout);
-  expect(panel("layout")).toBeNull();
+  expect(panel("layout")).not.toBeNull();
   vi.mocked(project.layoutManager.isSelectedDiagram).mockImplementation((kind) => kind === layout);
-  await act(async () => button("layout").click());
+  await act(async () => vi.advanceTimersByTime(100));
   const active = panel("layout")!.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')!;
   expect(active.textContent).toBe(label);
   await act(async () => active.click());
@@ -984,8 +1033,7 @@ it("shows both font-size controls and their shortcuts under More", async () => {
     KeyBindsUI.registerOneUIKeyBind(id, key, true, handler, undefined, undefined, () => selected > 0, icon);
     return handler;
   });
-  await render();
-  await act(async () => button("layout").click());
+  await render(true);
   for (const [id] of actions) expect(button(`keyBinds:${id}.title`)).toBeNull();
 
   await act(async () => button("more").click());
@@ -1015,17 +1063,8 @@ it("shows both font-size controls and their shortcuts under More", async () => {
   });
 });
 
-it("hides the previous spacing row and enables both arrangements only for multiple selected nodes", async () => {
-  await render();
-  await act(async () => button("align").click());
-  for (const id of [
-    "alignHorizontalSpaceBetween",
-    "alignVerticalSpaceBetween",
-    "alignLeftToRightNoSpace",
-    "alignTopToBottomNoSpace",
-  ]) {
-    expect(button(`keyBinds:${id}.title`)).toBeNull();
-  }
+it("enables both arrangements only for multiple selected nodes", async () => {
+  await render(true);
   const vertical = button("keyBinds:arrangeSelectedVertical.title");
   const horizontal = button("keyBinds:arrangeSelectedHorizontal.title");
   expect(vertical.querySelector("svg.lucide-layout-arrow-down")).not.toBeNull();
@@ -1040,36 +1079,17 @@ it("hides the previous spacing row and enables both arrangements only for multip
   expect(horizontal.disabled).toBe(false);
   await act(async () => vertical.click());
   expect(arrangeVertical).toHaveBeenCalledExactlyOnceWith(project, "toolbar");
-  await act(async () => button("align").click());
   await act(async () => button("keyBinds:arrangeSelectedHorizontal.title").click());
   expect(arrangeHorizontal).toHaveBeenCalledExactlyOnceWith(project, "toolbar");
 });
 
-it("uses the rendered project and toolbar condition, and puts collapsed categories in More", async () => {
-  await render();
-  expect(button("tree")).toBeNull();
-  await act(async () => {
-    width = 210;
-    measure();
-    vi.advanceTimersByTime(20);
-  });
-  expect(button("create")).toBeNull();
-  expect(button("align")).toBeNull();
-  expect(button("draw")).not.toBeNull();
-  await act(async () => button("more").click());
-  expect(button("keyBinds:alignTop.title")).not.toBeNull();
-  for (const id of [
-    "generateNodeTreeWithDeepMode",
-    "generateNodeTreeWithBroadMode",
-    "generateNodeTreeWithDeepModeEditEdge",
-  ]) {
-    expect(button(`keyBinds:${id}.title`)).toBeNull();
-  }
+it("runs directional creation from the editor using its toolbar condition", async () => {
+  await render(true);
+  expect(container.querySelector('[role="toolbar"] [aria-label="create"]')).toBeNull();
   const createAbove = button("keyBinds:createTextNodeFromSelectedTop.title");
   expect(createAbove.disabled).toBe(false);
-  expect(document.activeElement).toBe(createAbove);
   expect(await KeyBindsUI.execute("createTextNodeFromSelectedTop", project)).toBe(false);
   await act(async () => createAbove.click());
   expect(create).toHaveBeenCalledWith(project, "toolbar");
-  expect(button("more").getAttribute("aria-expanded")).toBe("false");
+  expect(button("create").getAttribute("aria-expanded")).toBe("true");
 });

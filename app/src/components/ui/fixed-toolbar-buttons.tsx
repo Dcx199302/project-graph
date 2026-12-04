@@ -9,7 +9,6 @@ import {
   PaintBucketIcon,
   StrikethroughIcon,
   UnderlineIcon,
-  Hand,
 } from "lucide-react";
 import { KEYS } from "platejs";
 import { useEditorReadOnly } from "platejs/react";
@@ -35,12 +34,6 @@ export function FixedToolbarButtons() {
 
   return (
     <div className="scrollbar-hide flex flex-1 overflow-x-auto">
-      <div
-        className="bg-accent flex min-w-8 items-center justify-center rounded-lg opacity-50 transition-colors hover:cursor-grab hover:opacity-100 active:cursor-grabbing"
-        data-pg-drag-region
-      >
-        <Hand className="pointer-events-none" />
-      </div>
       {!readOnly && (
         <>
           {/* <ToolbarGroup>
@@ -118,8 +111,6 @@ export function FixedToolbarButtons() {
           </ToolbarGroup>
         </>
       )}
-
-      <div className="grow hover:cursor-grab active:cursor-grabbing" data-pg-drag-region />
 
       {/*<ToolbarGroup>
         <ModeToolbarButton />

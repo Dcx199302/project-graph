@@ -3,6 +3,7 @@ windowControls:
 
 nodeDetailsWindow:
   title: 詳細信息
+  selectNode: 請選擇一個節點查看詳細信息。
 
 findWindow:
   useRegex: 使用正則表達式
@@ -18,6 +19,9 @@ canvasTabs:
   open: 打開文件
   search: 搜索
   ai: AI 助手
+  editCanvas: 畫布編輯
+  expandRightPanel: 展開右側欄
+  collapseRightPanel: 收起右側欄
   settings: 設置
 projectSidebar:
   label: 畫布工具面板

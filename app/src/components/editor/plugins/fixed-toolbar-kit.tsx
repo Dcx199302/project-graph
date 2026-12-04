@@ -12,7 +12,6 @@ export const FixedToolbarKit = [
       beforeEditable: () => (
         <FixedToolbar>
           <FixedToolbarButtons />
-          <div className="w-8" data-pg-drag-region />
         </FixedToolbar>
       ),
     },

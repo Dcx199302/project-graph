@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Dialog } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { WorkspacePanelControls, WorkspaceSidePanel } from "@/components/workspace-panel";
 import { Project, ProjectState } from "@/core/Project";
 import { isResourceTab, isWelcomeTab, Tab } from "@/core/Tab";
 import { TabWorkspace } from "@/core/TabWorkspace";
@@ -22,12 +23,12 @@ import {
   activeDockedTabAtom,
   activeResourceTabAtom,
   activeTabAtom,
-  aiPanelOpenAtom,
   isClassroomModeAtom,
   isClickThroughEnabledAtom,
   isWindowMaxsizedAtom,
   store,
   tabsAtom,
+  workspacePanelAtom,
 } from "@/state";
 import SettingsWindow from "@/sub/SettingsWindow";
 import WelcomeWindow from "@/sub/WelcomeWindow";
@@ -38,7 +39,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { arch, platform, version } from "@tauri-apps/plugin-os";
 import { saveWindowState } from "@tauri-apps/plugin-window-state";
 import { useAtom, useAtomValue } from "jotai";
-import { Copy, FolderOpen, Minus, PanelRight, Settings as SettingsIcon, Square, X } from "lucide-react";
+import { Copy, FolderOpen, Minus, Settings as SettingsIcon, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -54,18 +55,17 @@ import { cn } from "./utils/cn";
 import { isLinux, isMac, isWindows } from "./utils/platform";
 import { WINDOW_GEOMETRY_FLAGS } from "./utils/windowGeometry";
 
-const AIWindow = React.lazy(() => import("@/sub/AIWindow"));
-
 export default function App() {
   const { t } = useTranslation("canvasTabs");
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [_, _setMaximized] = useAtom(isWindowMaxsizedAtom);
 
   const [tabs, setTabs] = useAtom(tabsAtom);
-  const [, setActiveTab] = useAtom(activeTabAtom);
+  const [activeTab, setActiveTab] = useAtom(activeTabAtom);
   const [activeResourceTab] = useAtom(activeResourceTabAtom);
   const activeDockedTab = useAtomValue(activeDockedTabAtom);
-  const [aiPanelOpen, setAIPanelOpen] = useAtom(aiPanelOpenAtom);
+  const workspacePanel = useAtomValue(workspacePanelAtom);
+  const [viewerMode] = Settings.use("viewerMode");
   // const [isWide, setIsWide] = useState(false);
   const [telemetryEventSent, setTelemetryEventSent] = useState(false);
   const [isClassroomMode, setIsClassroomMode] = useAtom(isClassroomModeAtom);
@@ -370,7 +370,11 @@ export default function App() {
   const zoomStyle = uiScalePercent !== 100 ? ({ zoom: `${uiScalePercent / 100}` } as React.CSSProperties) : undefined;
   const sidebarProject = activeDockedTab instanceof Project && !activeDockedTab.closing ? activeDockedTab : undefined;
   const aiProject = activeResourceTab instanceof Project && !activeResourceTab.closing ? activeResourceTab : undefined;
-  const showAIPanel = Boolean(aiProject && aiPanelOpen && !isClassroomMode);
+  const detailsProject = activeTab instanceof Project && !activeTab.closing ? activeTab : sidebarProject;
+  const panelProjects = isClassroomMode
+    ? {}
+    : { details: detailsProject, ai: aiProject, edit: viewerMode ? undefined : sidebarProject };
+  const showRightPanel = workspacePanel.open && !!panelProjects[workspacePanel.page];
 
   return (
     <>
@@ -379,7 +383,7 @@ export default function App() {
         style={
           {
             "--pg-ui-scale": uiScalePercent / 100,
-            "--pg-ai-panel-width": "min(45vw, clamp(17rem, 28vw, 28rem))",
+            "--pg-right-panel-width": "min(45vw, clamp(17rem, 28vw, 28rem))",
           } as React.CSSProperties
         }
         onContextMenu={(event) => {
@@ -397,20 +401,7 @@ export default function App() {
           onTitleBarMouseDown={handleTitleBarMouseDown}
           isClassroomMode={isClassroomMode}
           rightPanel={
-            aiProject &&
-            aiPanelOpen !== null && (
-              <aside
-                id="workspace-ai-panel"
-                data-pg-ai-panel
-                aria-label={t("ai")}
-                hidden={!showAIPanel}
-                className="bg-card border-border relative w-(--pg-ai-panel-width) shrink-0 overflow-hidden border-l pt-[calc(2.5rem*var(--pg-ui-scale,1))] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-[calc(2.5rem*var(--pg-ui-scale,1))] before:border-b"
-              >
-                <React.Suspense>
-                  <AIWindow key={aiProject.id} project={aiProject} visible={showAIPanel} />
-                </React.Suspense>
-              </aside>
-            )
+            <WorkspaceSidePanel projects={panelProjects} page={workspacePanel.page} visible={showRightPanel} />
           }
         />
 
@@ -472,42 +463,30 @@ export default function App() {
             <div
               className={cn(
                 "pointer-events-auto flex h-full min-w-max shrink-0 cursor-grab items-center justify-end gap-0.5 px-1 active:cursor-grabbing sm:px-3",
-                showAIPanel && "w-[calc(var(--pg-ai-panel-width)/var(--pg-ui-scale))]",
+                showRightPanel && "w-[calc(var(--pg-right-panel-width)/var(--pg-ui-scale))]",
               )}
               onMouseDown={(event) => {
                 if (event.target === event.currentTarget) handleTitleBarMouseDown(event);
               }}
             >
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="text-muted-foreground size-8 shrink-0"
-                aria-label={t("settings")}
-                title={t("settings")}
-                onClick={() => {
-                  void KeyBindsUI.execute("clickAppMenuSettingsButton", undefined, "menu");
-                }}
-              >
-                <SettingsIcon />
-              </Button>
-              <div className="hidden sm:block">
-                <ThemeModeSwitch />
-              </div>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className={cn("size-8 shrink-0", showAIPanel ? "bg-accent text-foreground" : "text-muted-foreground")}
-                disabled={!aiProject}
-                aria-expanded={showAIPanel}
-                aria-controls={aiProject && aiPanelOpen !== null ? "workspace-ai-panel" : undefined}
-                aria-label={t("ai")}
-                title={t("ai")}
-                onClick={() => setAIPanelOpen(!showAIPanel)}
-              >
-                <PanelRight />
-              </Button>
+              <WorkspacePanelControls projects={panelProjects}>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="text-muted-foreground size-8 shrink-0"
+                  aria-label={t("settings")}
+                  title={t("settings")}
+                  onClick={() => {
+                    void KeyBindsUI.execute("clickAppMenuSettingsButton", undefined, "menu");
+                  }}
+                >
+                  <SettingsIcon />
+                </Button>
+                <div className="hidden sm:block">
+                  <ThemeModeSwitch />
+                </div>
+              </WorkspacePanelControls>
               {!isMac && <WindowButtons />}
             </div>
           </div>

@@ -19,6 +19,7 @@ import {
   ArrowRightToLine,
   Blend,
   Brush,
+  ChevronDown,
   Command,
   createLucideIcon,
   DiamondMinus,
@@ -48,6 +49,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "./ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Separator } from "./ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -99,28 +101,41 @@ const actionShortcuts = new Map<string, { badge: string; digit: string }>(
   ),
 );
 
+const pasteStructureRow = [
+  "generateNodeTreeByText",
+  "generateNodeTreeByMarkdown",
+  "generateNodeMermaidByText",
+  "generateNodeGraphByText",
+] as const;
 const categories = [
   {
     id: "create",
     Icon: Plus,
     rows: [
+      ["createTextNodeFromCameraLocation", "openLogicNodePanel"],
       [
         "createTextNodeFromSelectedTop",
         "createTextNodeFromSelectedRight",
         "createTextNodeFromSelectedLeft",
         "createTextNodeFromSelectedDown",
       ],
+      ["generateNodeTreeWithDeepMode", "generateNodeTreeWithBroadMode", "generateNodeTreeWithDeepModeEditEdge"],
+      pasteStructureRow,
     ],
   },
   {
     id: "align",
     Icon: AlignHorizontalJustifyCenter,
-    rows: alignRows,
+    rows: [...alignRows, ["alignHorizontalSpaceBetween", "alignVerticalSpaceBetween"]],
   },
   {
     id: "layout",
     Icon: LayoutGrid,
-    rows: [...layoutRows, ...diagramRows],
+    rows: [
+      [...layoutRows[0], "weightedTreeLayout"],
+      ["layoutToTightSquare", "layoutToTightSquareDeep", "tidyTreeLayout", "dagGraphAdjust"],
+      ...diagramRows,
+    ],
   },
   {
     id: "connect",
@@ -133,11 +148,18 @@ const categories = [
         "createUndirectedEdgeFromEntities",
         "createMTUEdgeConvex",
       ],
+      ["reverseEdges", "setSelectedEdgesToSolid", "setSelectedEdgesToDashed", "setSelectedEdgesToDouble"],
+      [
+        "setSelectedEdgesArrowDefault",
+        "setSelectedEdgesArrowHollowTriangle",
+        "setSelectedEdgesArrowFilledTriangle",
+        "setSelectedEdgesArrowHollowDiamond",
+        "setSelectedEdgesArrowFilledDiamond",
+      ],
     ],
   },
 ] as const;
 
-type Category = (typeof categories)[number]["id"] | "more";
 const fontSizeRow = [
   "increaseFontSizeAndSpacing",
   "decreaseFontSizeAndSpacing",
@@ -145,20 +167,15 @@ const fontSizeRow = [
   "increaseFontSize",
   "decreaseFontSize",
 ];
-const discoveryRows = [
-  ["toggleCommandPalette"],
-  ["generateNodeTreeByMarkdown", "generateNodeMermaidByText", "generateNodeGraphByText"],
-  ["splitTextNodes", "mergeTextNodes", "dagGraphAdjust"],
-  ["openOutlineWindow", "clickTagPanelButton", "openLogicNodePanel"],
-  ["openReferencesWindow", "openAttachmentsWindow", "openBackgroundManagerWindow"],
-] as const;
-const discoveryActions = new Set<string>(discoveryRows.flat());
+const actionsUsingActiveProject = new Set<string>(["toggleCommandPalette", "openLogicNodePanel", ...pasteStructureRow]);
 const moreRows = [
-  ["undo", "redo", "deleteSelectedStageObjects", "tidyTreeLayout"],
+  ["undo", "redo", "deleteSelectedStageObjects"],
   ["textNodeToSection", "unpackEntityFromSection", "folderSection", "toggleSectionLock", "createTwinTextNode"],
   fontSizeRow,
-  ...discoveryRows,
+  ["adjustSelectedTextNodeWidthMin", "adjustSelectedTextNodeWidthAverage", "adjustSelectedTextNodeWidthMax"],
+  ["splitTextNodes", "mergeTextNodes", "toggleCommandPalette"],
 ] as const;
+const editSections = [...categories, { id: "more", Icon: Ellipsis, rows: moreRows }] as const;
 const directActionRows = [["jumpToSelectedEntities", "packEntityToSection"]] as const;
 const toolbarShortcutHints = {
   actionIds: new Set<string>([
@@ -205,6 +222,7 @@ const LayoutArrowRight = createLucideIcon("LayoutArrowRight", [
 ]);
 
 const toolbarIcons: Record<string, KeyBindIcon> = {
+  weightedTreeLayout: ListTree,
   connectAllSelectedEntities: ArrowRightLeft,
   connectLeftToRight: ArrowRightToLine,
   connectTopToBottom: ArrowDownToLine,
@@ -217,14 +235,9 @@ const toolbarIcons: Record<string, KeyBindIcon> = {
 };
 
 type ActionRows = readonly (readonly string[])[];
-type OpenCategory = { id: Category; pinned: boolean } | null;
 const CanvasOverlay = createContext<HTMLDivElement | null>(null);
 const cornerShortcutClassName =
   "bg-popover text-popover-foreground pointer-events-none absolute right-px bottom-0.5 max-w-[calc(100%-2px)] truncate rounded-xs px-0.5 font-mono text-[9px]/[12px]";
-
-function isCategoryVisible(id: Category, width: number) {
-  return id === "more" || width >= 392 || (width >= 306 && (id === "create" || id === "layout"));
-}
 
 function stopCanvasKeys(event: ReactKeyboardEvent) {
   if (!event.altKey && !event.ctrlKey && !event.metaKey && [" ", "Enter", "Tab"].includes(event.key)) {
@@ -233,8 +246,15 @@ function stopCanvasKeys(event: ReactKeyboardEvent) {
 }
 
 function runToolbarAction(id: string, project: Project) {
-  if (discoveryActions.has(id) && store.get(activeTabAtom) !== project) TabWorkspace.focus(project.id);
+  if (actionsUsingActiveProject.has(id) && store.get(activeTabAtom) !== project) TabWorkspace.focus(project.id);
   project.controller.resetCountdownTimer();
+  if (id === "weightedTreeLayout") {
+    if (!project.layoutManager.layoutSelectedWeightedTree()) {
+      toast.warning(i18next.t("canvasToolbar:layoutError.noWeightedTree"));
+    }
+    project.loop();
+    return;
+  }
   const diagram = diagramActions.get(id);
   if (diagram) {
     const { layout } = diagram;
@@ -271,30 +291,71 @@ export default function ToolbarContent({ project }: { project: Project }) {
   return isClassroomMode || viewerMode ? null : <CanvasTools project={project} />;
 }
 
+export function CanvasEditPanel({ project }: { project: Project }) {
+  const { t } = useTranslation(["canvasToolbar", "canvasTabs"]);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col" onKeyDown={stopCanvasKeys} onKeyUp={stopCanvasKeys}>
+      <h2 className="border-border flex h-11 shrink-0 items-center border-b px-3.5 text-sm font-semibold">
+        {t("canvasTabs:editCanvas")}
+      </h2>
+      <div
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 pb-3"
+        onWheel={(event) => event.stopPropagation()}
+      >
+        {editSections.map(({ id, Icon, rows }) => (
+          <Collapsible key={id} defaultOpen={id !== "more"} className="border-border border-b py-2 last:border-b-0">
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="group/section h-8 w-full justify-start px-1.5 font-semibold"
+                aria-label={t(id)}
+              >
+                <Icon data-icon="inline-start" className="text-muted-foreground" />
+                <span className="flex-1 text-start">{t(id)}</span>
+                <ChevronDown className="text-muted-foreground -rotate-90 transition-transform group-data-[state=open]/section:rotate-0" />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent
+              animate={false}
+              role="group"
+              aria-label={t(id)}
+              data-canvas-edit-section={id}
+              className="pt-2 pb-1"
+            >
+              <ToolbarActions
+                rows={rows}
+                project={project}
+                inPanel
+                showActionDescription={id === "more"}
+                onRun={(action) => runToolbarAction(action, project)}
+              />
+            </CollapsibleContent>
+          </Collapsible>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function CanvasTools({ project }: { project: Project }) {
   const { t } = useTranslation("canvasToolbar");
   const activeTab = useAtomValue(activeTabAtom);
   const [mouseMode] = Settings.use("mouseLeftMode");
   const modeBindings = KeyBindsUI.use((binding) => mouseModes.some(({ keyBindId }) => keyBindId === binding.id));
   const areaRef = useRef<HTMLDivElement>(null);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [openCategory, setOpenCategory] = useState<OpenCategory>(null);
   const [heldModifier, setHeldModifier] = useState<keyof typeof modifierMenus | null>(null);
   const [shortcutVersion, setShortcutVersion] = useState(0);
-  const [layout, setLayout] = useState({ width: Infinity, tabBarHeight: 0 });
+  const [tabBarHeight, setTabBarHeight] = useState(0);
 
   useLayoutEffect(() => {
     const area = areaRef.current!;
     const tabBar = area
       .closest("[data-pg-tab-group-id]")
       ?.querySelector<HTMLElement>(":scope > [data-pg-canvas-tab-bar]");
-    const measure = () => {
-      const width = area.clientWidth;
-      const tabBarHeight = tabBar?.offsetHeight ?? 0;
-      setLayout((previous) =>
-        previous.width === width && previous.tabBarHeight === tabBarHeight ? previous : { width, tabBarHeight },
-      );
-    };
+    const measure = () => setTabBarHeight(tabBar?.offsetHeight ?? 0);
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
@@ -309,7 +370,6 @@ function CanvasTools({ project }: { project: Project }) {
     };
   }, []);
 
-  useEffect(() => () => clearTimeout(closeTimer.current), []);
   useEffect(() => project.keyBindHintEngine?.registerToolbarShortcuts(toolbarShortcutHints), [project]);
 
   useEffect(() => {
@@ -331,8 +391,6 @@ function CanvasTools({ project }: { project: Project }) {
         return;
       }
 
-      clearTimeout(closeTimer.current);
-      setOpenCategory(null);
       setHeldModifier(event.key);
     };
     const closeModifierMenu = () => setHeldModifier(null);
@@ -379,77 +437,14 @@ function CanvasTools({ project }: { project: Project }) {
     };
   }, [activeTab, project]);
 
-  useEffect(() => {
-    setOpenCategory((current) => (current && isCategoryVisible(current.id, layout.width) ? current : null));
-  }, [layout.width]);
-
-  const visibleCategories = categories.filter(({ id }) => isCategoryVisible(id, layout.width));
   const preview = activeTab === project && heldModifier ? modifierMenus[heldModifier] : null;
-  const previewCategory = preview && (isCategoryVisible(preview.category, layout.width) ? preview.category : "more");
-  const overflowRows = useMemo(
-    () => [
-      ...categories
-        .filter(({ id }) => !isCategoryVisible(id, layout.width))
-        .flatMap<readonly string[]>(({ rows }) => rows),
-      ...moreRows,
-    ],
-    [layout.width],
-  );
-
-  function close(id?: Category) {
-    clearTimeout(closeTimer.current);
-    setOpenCategory((current) => (!id || current?.id === id ? null : current));
-  }
-
-  function deferClose(id: Category) {
-    clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => {
-      setOpenCategory((current) => (current?.id === id && !current.pinned ? null : current));
-    }, 160);
-  }
-
-  function renderCategory(id: Category, Icon: KeyBindIcon, rows: ActionRows) {
-    return (
-      <ToolbarCategory
-        key={id}
-        label={t(id)}
-        Icon={Icon}
-        shortcut={
-          id === "create" ? (isMac ? "⌘" : "Ctrl") : modifierMenuList.find((menu) => menu.category === id)?.badge
-        }
-        rows={preview?.category === id ? preview.rows : rows}
-        showActionDescription={id === "more"}
-        shortcutVersion={shortcutVersion}
-        project={project}
-        boundary={areaRef.current}
-        open={preview ? id === previewCategory : openCategory?.id === id}
-        pinned={!preview && openCategory?.id === id && openCategory.pinned}
-        onPreview={() => {
-          if (preview) return;
-          clearTimeout(closeTimer.current);
-          setOpenCategory((current) => (current?.pinned ? current : { id, pinned: false }));
-        }}
-        onPin={() => {
-          if (preview) return;
-          clearTimeout(closeTimer.current);
-          setOpenCategory({ id, pinned: true });
-        }}
-        onClose={() => {
-          if (!preview) close(id);
-        }}
-        onEnterContent={() => clearTimeout(closeTimer.current)}
-        onLeave={() => {
-          if (!preview) deferClose(id);
-        }}
-      />
-    );
-  }
+  const previewCategory = preview && categories.find(({ id }) => id === preview.category);
 
   return (
     <CanvasOverlay.Provider value={areaRef.current}>
       <div
         className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center gap-1.5"
-        style={{ paddingTop: Math.max(layout.tabBarHeight + 8, 40) }}
+        style={{ paddingTop: Math.max(tabBarHeight + 8, 40) }}
         ref={areaRef}
         onKeyDown={stopCanvasKeys}
         onKeyUp={stopCanvasKeys}
@@ -484,7 +479,6 @@ function CanvasTools({ project }: { project: Project }) {
                   aria-pressed={mouseMode === mode}
                   className="relative size-8 min-w-0 shrink"
                   onClick={() => {
-                    close();
                     Settings.mouseLeftMode = mouseMode === mode ? "selectAndMove" : mode;
                   }}
                 >
@@ -502,30 +496,24 @@ function CanvasTools({ project }: { project: Project }) {
             rows={directActionRows}
             project={project}
             showShortcutBadge
-            onRun={(id) => {
-              close();
-              runToolbarAction(id, project);
-            }}
+            onRun={(id) => runToolbarAction(id, project)}
           />
-          <CanvasTooltip label={t("actions.weightedTreeLayout")}>
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label={t("actions.weightedTreeLayout")}
-              className="relative size-8 min-w-0 shrink"
-              onClick={() => {
-                close();
-                project.controller.resetCountdownTimer();
-                if (!project.layoutManager.layoutSelectedWeightedTree()) toast.warning(t("layoutError.noWeightedTree"));
-                project.loop();
-              }}
-            >
-              <ListTree data-icon="inline-start" />
-            </Button>
-          </CanvasTooltip>
-          <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-5" />
-          {visibleCategories.map(({ id, Icon, rows }) => renderCategory(id, Icon, rows))}
-          {renderCategory("more", Ellipsis, preview && previewCategory === "more" ? preview.rows : overflowRows)}
+          {preview && previewCategory && (
+            <>
+              <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-5" />
+              <ToolbarShortcutPreview
+                key={preview.category}
+                label={t(preview.category)}
+                Icon={previewCategory.Icon}
+                shortcut={preview.badge}
+                rows={preview.rows}
+                shortcutVersion={shortcutVersion}
+                project={project}
+                boundary={areaRef.current}
+                onClose={() => setHeldModifier(null)}
+              />
+            </>
+          )}
         </div>
         {mouseMode === "draw" && <DrawingColorLine />}
       </div>
@@ -533,129 +521,60 @@ function CanvasTools({ project }: { project: Project }) {
   );
 }
 
-function ToolbarCategory({
+function ToolbarShortcutPreview({
   label,
   Icon,
   shortcut,
   rows,
-  showActionDescription,
   shortcutVersion,
   project,
   boundary,
-  open,
-  pinned,
-  onPreview,
-  onPin,
   onClose,
-  onEnterContent,
-  onLeave,
 }: {
   label: string;
   Icon: KeyBindIcon;
-  shortcut?: string;
+  shortcut: string;
   rows: ActionRows;
-  showActionDescription: boolean;
   shortcutVersion: number;
   project: Project;
   boundary: HTMLElement | null;
-  open: boolean;
-  pinned: boolean;
-  onPreview: () => void;
-  onPin: () => void;
   onClose: () => void;
-  onEnterContent: () => void;
-  onLeave: () => void;
 }) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const restoreFocus = useRef(false);
-
-  function focusFirstAction() {
-    const first =
-      content.current?.querySelector<HTMLElement>("button:not(:disabled)") ??
-      content.current?.querySelector<HTMLElement>("[tabindex='0']");
-    (first ?? content.current)?.focus();
-  }
-
   return (
-    <Popover open={open} onOpenChange={onClose}>
+    <Popover open onOpenChange={onClose}>
       <CanvasTooltip label={label}>
         <PopoverTrigger asChild>
           <Button
-            ref={trigger}
             size="icon"
-            variant={open ? "secondary" : "ghost"}
+            variant="secondary"
             className="relative size-8 min-w-0 shrink"
             aria-label={label}
-            onPointerEnter={(event) => {
-              if (event.pointerType === "mouse") onPreview();
-            }}
-            onPointerLeave={(event) => {
-              if (event.pointerType === "mouse") onLeave();
-            }}
-            onClick={(event) => {
-              event.preventDefault();
-              if (pinned) {
-                onClose();
-              } else {
-                onPin();
-                if (open) focusFirstAction();
-              }
-            }}
+            onClick={(event) => event.preventDefault()}
           >
             <Icon data-icon="inline-start" />
-            {shortcut && (
-              <kbd aria-hidden="true" className={cornerShortcutClassName}>
-                {shortcut}
-              </kbd>
-            )}
+            <kbd aria-hidden="true" className={cornerShortcutClassName}>
+              {shortcut}
+            </kbd>
           </Button>
         </PopoverTrigger>
       </CanvasTooltip>
       <PopoverContent
-        ref={content}
         aria-label={label}
         side="bottom"
         sideOffset={8}
         collisionPadding={4}
         collisionBoundary={boundary ?? undefined}
         portalContainer={boundary}
-        className={cn(
-          "pointer-events-auto z-30 max-h-(--radix-popover-content-available-height) w-max max-w-(--radix-popover-content-available-width) overflow-auto p-1",
-          showActionDescription &&
-            "max-w-[min(30rem,var(--radix-popover-content-available-width))] min-w-[min(16rem,var(--radix-popover-content-available-width))]",
-        )}
-        onPointerEnter={onEnterContent}
-        onPointerLeave={() => {
-          if (!content.current?.contains(document.activeElement)) onLeave();
-        }}
-        onFocusCapture={onEnterContent}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          if (pinned) focusFirstAction();
-        }}
-        onEscapeKeyDown={() => {
-          restoreFocus.current = !!content.current?.contains(document.activeElement);
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (restoreFocus.current && document.activeElement === document.body) trigger.current?.focus();
-          restoreFocus.current = false;
-        }}
+        className="pointer-events-auto z-30 max-h-(--radix-popover-content-available-height) w-max max-w-(--radix-popover-content-available-width) overflow-auto p-1"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
       >
-        {open && (
-          <ToolbarActions
-            rows={rows}
-            showActionDescription={showActionDescription}
-            project={project}
-            shortcutVersion={shortcutVersion}
-            onRun={(id) => {
-              restoreFocus.current = !!content.current?.contains(document.activeElement);
-              runToolbarAction(id, project);
-              if (!fontSizeRow.includes(id)) onClose();
-            }}
-          />
-        )}
+        <ToolbarActions
+          rows={rows}
+          project={project}
+          shortcutVersion={shortcutVersion}
+          onRun={(id) => runToolbarAction(id, project)}
+        />
       </PopoverContent>
     </Popover>
   );
@@ -667,6 +586,7 @@ function ToolbarActions({
   onRun,
   showActionDescription,
   showShortcutBadge,
+  inPanel,
   shortcutVersion = 0,
 }: {
   rows: ActionRows;
@@ -674,6 +594,7 @@ function ToolbarActions({
   onRun: (id: string) => void;
   showActionDescription?: boolean;
   showShortcutBadge?: boolean;
+  inPanel?: boolean;
   shortcutVersion?: number;
 }) {
   const { t } = useTranslation(["keyBinds", "canvasToolbar"]);
@@ -694,6 +615,9 @@ function ToolbarActions({
         ids.includes("redo") && project.historyManager.canRedo,
         ids.includes("jumpToSelectedEntities") && project.controller.layerMoving.canJump(),
         ids.includes("jumpToSelectedEntities") && project.controller.layerMoving.isActive,
+        ids.includes("reverseEdges") && KeyBindsUI.canExecuteFromToolbar("reverseEdges", project) === true,
+        ids.includes("setSelectedEdgesToSolid") &&
+          KeyBindsUI.canExecuteFromToolbar("setSelectedEdgesToSolid", project) === true,
         ...diagrams.map((layout) => project.layoutManager.isSelectedDiagram(layout)),
       ].join("|");
     let previous = summarize();
@@ -723,23 +647,29 @@ function ToolbarActions({
     <>
       {rows.map((row) => (
         <Fragment key={row[0]}>
-          {row !== rows[0] && <Separator className="my-0.5" />}
-          <div className={cn("flex gap-0.5", !row.includes(verticalSeparator) && "flex-wrap")}>
+          {row !== rows[0] && <Separator className={inPanel ? "my-2" : "my-0.5"} />}
+          <div
+            className={
+              inPanel ? "grid grid-cols-2 gap-1.5" : cn("flex gap-0.5", !row.includes(verticalSeparator) && "flex-wrap")
+            }
+          >
             {row.map((id, index) => {
               const diagram = diagramActions.get(id);
               return id === verticalSeparator ? (
-                <Separator
-                  key={index}
-                  orientation="vertical"
-                  className="mx-0.5 self-center data-[orientation=vertical]:h-5"
-                />
+                inPanel ? null : (
+                  <Separator
+                    key={index}
+                    orientation="vertical"
+                    className="mx-0.5 self-center data-[orientation=vertical]:h-5"
+                  />
+                )
               ) : diagram ? (
                 <Button
                   key={id}
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
                   aria-pressed={project.layoutManager.isSelectedDiagram(diagram.layout)}
-                  className="aria-pressed:bg-accent"
+                  className="aria-pressed:bg-accent h-auto min-h-8 justify-start px-2 py-1 text-start whitespace-normal"
                   title={t("canvasToolbar:actions.toggleDiagramLayout")}
                   onClick={() => onRun(id)}
                 >
@@ -754,6 +684,7 @@ function ToolbarActions({
                   project={project}
                   selectionVersion={selectionVersion + shortcutVersion}
                   showShortcutBadge={showShortcutBadge}
+                  inPanel={inPanel}
                   onHover={showActionDescription ? setHoveredAction : undefined}
                   onRun={(id) => {
                     onRun(id);
@@ -786,6 +717,7 @@ function ToolbarAction({
   project,
   selectionVersion,
   showShortcutBadge,
+  inPanel,
   onHover,
   onRun,
 }: {
@@ -794,14 +726,16 @@ function ToolbarAction({
   project: Project;
   selectionVersion: number;
   showShortcutBadge?: boolean;
+  inPanel?: boolean;
   onHover?: (id: string | undefined) => void;
   onRun: (id: string) => void;
 }) {
   const { t } = useTranslation(["canvasToolbar", "keyBinds"]);
   const [asyncResult, setAsyncResult] = useState<{ version: number; binding: typeof binding; allowed: boolean }>();
+  const isWeightedLayout = id === "weightedTreeLayout";
   const available = useMemo(
-    () => KeyBindsUI.canExecuteFromToolbar(id, project),
-    [id, project, binding, binding?.isEnabled, selectionVersion],
+    () => isWeightedLayout || KeyBindsUI.canExecuteFromToolbar(id, project),
+    [id, isWeightedLayout, project, binding, binding?.isEnabled, selectionVersion],
   );
   useEffect(() => {
     if (typeof available === "boolean") return;
@@ -817,21 +751,23 @@ function ToolbarAction({
     typeof available === "boolean"
       ? !available
       : asyncResult?.version !== selectionVersion || asyncResult.binding !== binding || !asyncResult.allowed;
-  const title = t(`keyBinds:${id}.title`);
+  const title = isWeightedLayout ? t("actions.weightedTreeLayout") : t(`keyBinds:${id}.title`);
   const tooltipLabel = t(`actions.${id}`, { defaultValue: title });
-  const showLabel = discoveryActions.has(id);
-  const label = showLabel ? tooltipLabel : title;
-  const description = showLabel ? t(`keyBinds:${id}.description`, { defaultValue: "" }).trim() : undefined;
+  const isDiscoveryAction = actionsUsingActiveProject.has(id) || id === "splitTextNodes" || id === "mergeTextNodes";
+  const label = isDiscoveryAction ? tooltipLabel : title;
+  const description = isDiscoveryAction ? t(`keyBinds:${id}.description`, { defaultValue: "" }).trim() : undefined;
   const isFontSizeAction = fontSizeRow.includes(id);
   const shortcut = binding?.key ? formatToolbarActionShortcut(id, binding.key) : "";
   const menuShortcut = actionShortcuts.get(id);
   const shortcutBadge =
-    menuShortcut?.digit ?? ((showShortcutBadge || isFontSizeAction) && binding?.isEnabled ? shortcut : "");
+    (!inPanel && menuShortcut?.digit) ||
+    ((showShortcutBadge || isFontSizeAction) && binding?.isEnabled ? shortcut : "");
   const Icon = toolbarIcons[id] ?? binding?.icon ?? allKeyBinds.find((keyBind) => keyBind.id === id)?.icon ?? Command;
   const pressed = id === "jumpToSelectedEntities" ? project.controller.layerMoving.isActive : undefined;
 
   return (
     <CanvasTooltip
+      side={inPanel ? "left" : "top"}
       label={
         <>
           {tooltipLabel}
@@ -856,7 +792,7 @@ function ToolbarAction({
       <span
         className={cn(
           "focus-visible:ring-ring/50 inline-flex shrink-0 rounded-md focus-visible:ring-[3px]",
-          showLabel && "max-w-full",
+          inPanel && "min-w-0",
         )}
         role={disabled ? "group" : undefined}
         aria-label={disabled ? label : undefined}
@@ -871,12 +807,11 @@ function ToolbarAction({
         }}
       >
         <Button
-          size={showLabel ? "sm" : "icon"}
-          variant={pressed ? "default" : "ghost"}
+          size={inPanel ? "sm" : "icon"}
+          variant={pressed ? "default" : inPanel ? "outline" : "ghost"}
           className={cn(
             "relative",
-            showLabel ? "h-auto min-h-8 min-w-0 py-1 text-start whitespace-normal" : "size-8",
-            isFontSizeAction && "h-9 w-auto max-w-14 min-w-8 flex-col gap-0.5 px-1",
+            inPanel ? "h-auto min-h-8 w-full min-w-0 justify-start px-2 py-1 text-start whitespace-normal" : "size-8",
           )}
           disabled={disabled}
           aria-label={label}
@@ -885,11 +820,13 @@ function ToolbarAction({
           onClick={() => onRun(id)}
         >
           <Icon data-icon="inline-start" />
-          {showLabel && <span>{label}</span>}
+          {inPanel && <span className="min-w-0 wrap-anywhere">{tooltipLabel}</span>}
           {shortcutBadge && (
             <kbd
               aria-hidden="true"
-              className={isFontSizeAction ? "max-w-full truncate font-mono text-[9px]/[12px]" : cornerShortcutClassName}
+              className={
+                isFontSizeAction ? "max-w-full shrink-0 truncate font-mono text-[9px]/[12px]" : cornerShortcutClassName
+              }
             >
               {shortcutBadge}
             </kbd>
@@ -900,14 +837,22 @@ function ToolbarAction({
   );
 }
 
-function CanvasTooltip({ children, label }: { children: React.ReactElement; label: React.ReactNode }) {
+function CanvasTooltip({
+  children,
+  label,
+  side = "top",
+}: {
+  children: React.ReactElement;
+  label: React.ReactNode;
+  side?: "top" | "left";
+}) {
   const container = useContext(CanvasOverlay);
   return (
     <Tooltip delayDuration={800} disableHoverableContent>
       <TooltipTrigger>{children}</TooltipTrigger>
       <TooltipContent
         followCursor={false}
-        side="top"
+        side={side}
         sideOffset={6}
         portalContainer={container}
         className="z-40 border-neutral-700 bg-neutral-800 whitespace-nowrap text-neutral-100"
